@@ -6,3 +6,4 @@ build/
 *.pfx
 *.env
 __pycache__/
+releases/
