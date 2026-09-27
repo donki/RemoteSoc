@@ -12,10 +12,8 @@ internal static class Program
         FileLog.Init(Path.Combine(ClientConfig.AppDir, "logs"));
         FileLog.Info($"=== Arranque RSoc cliente v{RSoc.Protocol.AppVersion.Current} · exe='{Path.GetFileName(Environment.ProcessPath)}' · pid={Environment.ProcessId} ===");
 
-        // Errores no controlados -> al log (para diagnóstico de crashes).
-        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            FileLog.Error("Excepción no controlada", e.ExceptionObject as Exception);
-        Application.ThreadException += (_, e) => FileLog.Error("Excepción en hilo de UI", e.Exception);
+        // Errores no controlados: al log con su traza, aviso en español o inglés y el cliente sigue.
+        CrashGuard.Install();
 
         // Instancia única: si ya hay otra copia de ESTE mismo ejecutable en marcha, se cierra la
         // anterior y arranca esta. (Solo el mismo binario: gestor y remoto pueden convivir.)

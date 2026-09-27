@@ -5,6 +5,17 @@ Registro de cambios de RSoc. Versionado por fecha **`AAAA.MM.DD.N`** (constante 
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.09.27.1 — Un error inesperado ya no cierra los clientes
+
+### Añadido
+- Gestor global de excepciones (constitución general, 6.12). **Cliente Windows** (gestor y remoto):
+  un error que no se esperaba en la interfaz se apunta en `logs\RSocClient.log` con su traza, sale
+  un aviso en español o inglés y el cliente sigue abierto y conectado; ya no aparece el diálogo de
+  WinForms con la traza y el botón «Salir». Las tareas no observadas también se registran.
+- **Cliente Android**: lo mismo, enganchado en la clase `Application` antes de abrir ninguna
+  pantalla; la traza va a logcat (etiqueta `RSoc`) y el aviso es un mensaje breve.
+- **Servidor**: las excepciones de hilos y tareas sueltas quedan en `RSocServer.log`.
+
 ## 2026.06.18.3 — Primera version publicada como release
 
 Los ejecutables adjuntos son el build del 2026-07-06 de esta version (servidor + relay, cliente

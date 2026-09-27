@@ -1,19 +1,19 @@
-namespace RSoc.Protocol;
+﻿namespace RSoc.Protocol;
 
 /// <summary>
-/// Versión del software RSoc, compartida por cliente y servidor. Es la fuente única de verdad
-/// que se hornea en cada build (vía RSoc.Protocol.dll). El servidor publica la versión del
+/// VersiÃ³n del software RSoc, compartida por cliente y servidor. Es la fuente Ãºnica de verdad
+/// que se hornea en cada build (vÃ­a RSoc.Protocol.dll). El servidor publica la versiÃ³n del
 /// artefacto que hospeda (updates/&lt;plataforma&gt;/version.txt); el cliente reporta esta constante
-/// al conectarse y, si la del servidor es más nueva, se autoactualiza.
+/// al conectarse y, si la del servidor es mÃ¡s nueva, se autoactualiza.
 /// </summary>
 public static class AppVersion
 {
-    /// <summary>Versión de ESTE build (semántica MAJOR.MINOR.PATCH[.BUILD]).</summary>
-    public const string Current = "2026.06.18.3";
+    /// <summary>VersiÃ³n de ESTE build (semÃ¡ntica MAJOR.MINOR.PATCH[.BUILD]).</summary>
+    public const string Current = "2026.09.27.1";
 
     /// <summary>
-    /// Compara dos versiones tipo "1.2.3". Devuelve &gt;0 si <paramref name="a"/> es más nueva que
-    /// <paramref name="b"/>, &lt;0 si más vieja, 0 si iguales. Tolera componentes ausentes y basura.
+    /// Compara dos versiones tipo "1.2.3". Devuelve &gt;0 si <paramref name="a"/> es mÃ¡s nueva que
+    /// <paramref name="b"/>, &lt;0 si mÃ¡s vieja, 0 si iguales. Tolera componentes ausentes y basura.
     /// </summary>
     public static int Compare(string? a, string? b)
     {
@@ -27,7 +27,7 @@ public static class AppVersion
         return 0;
     }
 
-    /// <summary>True si <paramref name="latest"/> es estrictamente más nueva que <paramref name="current"/>.</summary>
+    /// <summary>True si <paramref name="latest"/> es estrictamente mÃ¡s nueva que <paramref name="current"/>.</summary>
     public static bool IsNewer(string? latest, string? current) => Compare(latest, current) > 0;
 
     private static int[] Parse(string? s)
@@ -40,6 +40,7 @@ public static class AppVersion
         return v;
     }
 }
+
 
 
 

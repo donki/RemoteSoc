@@ -31,6 +31,17 @@ builder.Services.AddSingleton<UpdateService>();
 var app = builder.Build();
 
 var log = app.Logger;
+
+// Gestor global de excepciones (constitución general, 6.12): lo que se escape de una petición ya lo
+// recoge ASP.NET Core (500 y al log); esto es para hilos y tareas sueltas. Una tarea no observada no
+// tumba el servidor; una excepción en un hilo propio sí, pero al menos queda su traza.
+AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+    log.LogCritical(e.ExceptionObject as Exception, "Excepción no controlada (el proceso se cierra: {Terminating})", e.IsTerminating);
+TaskScheduler.UnobservedTaskException += (_, e) =>
+{
+    log.LogError(e.Exception, "Excepción no observada en una tarea");
+    e.SetObserved();
+};
 log.LogInformation("RSocServer iniciando en {Urls}", urls);
 
 // Traza de cada petición HTTP (método, ruta, estado, duración, IP de origen).
