@@ -26,14 +26,23 @@ public sealed class UpdateService
     public int RetryAfterSeconds { get; }
 
     public UpdateService(IConfiguration config, ILogger<UpdateService> log)
+        : this(config, log, Path.Combine(AppContext.BaseDirectory, "updates")) { }
+
+    /// <summary>Con la carpeta de artefactos explícita (la usan las pruebas).</summary>
+    internal UpdateService(IConfiguration config, ILogger<UpdateService> log, string dir)
     {
         _log = log;
         Enabled = config.GetValue("Update:Enabled", true);
         MaxConcurrent = Math.Max(1, config.GetValue("Update:MaxConcurrentDownloads", 3));
         RetryAfterSeconds = Math.Max(5, config.GetValue("Update:RetryAfterSeconds", 30));
         _slots = new SemaphoreSlim(MaxConcurrent, MaxConcurrent);
-        _dir = Path.Combine(AppContext.BaseDirectory, "updates");
+        _dir = dir;
     }
+
+    // Solo hay dos plataformas: cualquier otro valor (mayúsculas, rutas, basura) cuenta como Windows,
+    // para que el nombre que manda el cliente nunca forme parte de una ruta del disco.
+    private static string Normalize(string? platform) =>
+        string.Equals(platform, "android", StringComparison.OrdinalIgnoreCase) ? "android" : "windows";
 
     private static string FileFor(string platform) =>
         platform.Equals("android", StringComparison.OrdinalIgnoreCase) ? "RSoc.apk" : "RSocClient.zip";
@@ -41,7 +50,7 @@ public sealed class UpdateService
     /// <summary>Construye el manifiesto para una plataforma y versión de cliente dadas.</summary>
     public UpdateManifest Check(string platform, string clientVersion)
     {
-        platform = platform.Equals("android", StringComparison.OrdinalIgnoreCase) ? "android" : "windows";
+        platform = Normalize(platform);
         var art = GetArtifact(platform);
         if (art is null)
             return new UpdateManifest(platform, clientVersion, false, false, 0, "", FileFor(platform), RetryAfterSeconds);
@@ -55,7 +64,7 @@ public sealed class UpdateService
     /// <summary>Ruta y nombre del artefacto a descargar, o null si no existe.</summary>
     public (string Path, string FileName)? GetFile(string platform)
     {
-        var art = GetArtifact(platform);
+        var art = GetArtifact(Normalize(platform));
         return art is null ? null : (art.Path, art.FileName);
     }
 

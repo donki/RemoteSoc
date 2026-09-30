@@ -46,7 +46,8 @@ public sealed class FileTransfer
 
     public void OnOffer(int id, string name, long length)
     {
-        var dest = Unique(Path.Combine(_downloadDir, Path.GetFileName(name)));
+        var dest = Unique(Path.Combine(_downloadDir, SafeFileName(name)));
+        if (_incoming.TryRemove(id, out var previous)) previous.Dispose(); // oferta repetida con el mismo id
         _incoming[id] = new FileStream(dest, FileMode.Create, FileAccess.Write);
         _incomingPaths[id] = dest;
     }
@@ -62,6 +63,21 @@ public sealed class FileTransfer
         fs.Dispose();
         if (_incomingPaths.TryRemove(id, out var path))
             FileReceived?.Invoke(path);
+    }
+
+    /// <summary>
+    /// Nombre de fichero seguro para la carpeta de descargas a partir del que manda el otro extremo:
+    /// sin carpetas, sin caracteres no válidos (tampoco «:», que en Windows abriría un flujo alternativo
+    /// de otro fichero) y nunca vacío, «.» ni «..» (que apuntarían a la carpeta o a su padre).
+    /// </summary>
+    internal static string SafeFileName(string? name)
+    {
+        var n = (name ?? "").Replace('\\', '/');
+        n = n[(n.LastIndexOf('/') + 1)..];
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = n.Select(c => c == ':' || char.IsControl(c) || Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray();
+        n = new string(chars).Trim().TrimEnd('.', ' ');
+        return n.Length == 0 ? "archivo" : n;
     }
 
     private static string Unique(string path)

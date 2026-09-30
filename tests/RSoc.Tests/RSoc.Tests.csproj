@@ -25,4 +25,10 @@
     <ProjectReference Include="..\..\client-windows\RSoc.Client\RSoc.Client.csproj" />
   </ItemGroup>
 
+  <!-- Lógica pura del cliente de Windows (WinForms, net10.0-windows): se enlaza el fichero en vez
+       de referenciar el proyecto, que arrastraría la interfaz y el núcleo nativo. -->
+  <ItemGroup>
+    <Compile Include="..\..\client-windows\RSoc.WindowsApp\ClientConfig.cs" Link="Linked\ClientConfig.cs" />
+  </ItemGroup>
+
 </Project>

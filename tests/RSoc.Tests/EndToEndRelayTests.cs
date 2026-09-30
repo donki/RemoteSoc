@@ -1,4 +1,4 @@
-// =====================================================================================
+﻿// =====================================================================================
 //  RSoc — Suite de tests: EndToEndRelayTests
 // -------------------------------------------------------------------------------------
 //  QUÉ SE PRUEBA
@@ -16,6 +16,7 @@
 //
 //  REQUISITO PREVIO
 //    RSocRelay.exe compilado en src/RSocRelay/bin (lo construye packaging/build-relay.ps1).
+//    Arranca un proceso nativo: es de integración y solo corre con RSOC_E2E_RELAY=1.
 // =====================================================================================
 
 using System.Diagnostics;
@@ -58,11 +59,12 @@ public sealed class EndToEndRelayTests
     /// emparejan en RSocRelay con el token emitido y se comprueba que los bytes fluyen en los
     /// dos sentidos a través del relay. Es la prueba viva de que señalización + relay encajan.
     /// </summary>
-    [Fact]
+    [RelayFact]
     public async Task Session_is_brokered_and_bytes_flow_through_relay()
     {
         int relayPort = GetFreeTcpPort();
         using var relay = StartRelay(relayPort);
+        using var stopRelay = new KillOnDispose(relay); // si no, el relay sigue vivo y dotnet test no termina
         await WaitForTcpAsync(relayPort, TimeSpan.FromSeconds(10));
 
         await using var factory = new WebApplicationFactory<Program>()
@@ -182,9 +184,9 @@ public sealed class EndToEndRelayTests
     private static string FindRepoRoot(string start)
     {
         var dir = new DirectoryInfo(start);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "RSoc.slnx")))
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "RemoteSoc.slnx")))
             dir = dir.Parent;
-        return dir?.FullName ?? throw new DirectoryNotFoundException("No se encontró la raíz del repo (RSoc.slnx).");
+        return dir?.FullName ?? throw new DirectoryNotFoundException("No se encontró la raíz del repo (RemoteSoc.slnx).");
     }
 
     private static int GetFreeTcpPort()
@@ -213,5 +215,23 @@ public sealed class EndToEndRelayTests
             }
         }
         throw new TimeoutException($"RSocRelay no aceptó conexiones en el puerto {port} a tiempo.");
+    }
+}
+
+internal sealed class KillOnDispose(Process p) : IDisposable
+{
+    public void Dispose()
+    {
+        try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { /* ya terminó */ }
+    }
+}
+
+/// <summary>Prueba de integración: solo corre con <c>RSOC_E2E_RELAY=1</c> (necesita RSocRelay.exe).</summary>
+public sealed class RelayFactAttribute : FactAttribute
+{
+    public RelayFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("RSOC_E2E_RELAY") != "1")
+            Skip = "Integración con RSocRelay.exe: define RSOC_E2E_RELAY=1 para ejecutarla.";
     }
 }

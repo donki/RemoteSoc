@@ -5,6 +5,23 @@ Registro de cambios de RSoc. Versionado por fecha **`AAAA.MM.DD.N`** (constante 
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.09.30.1 — Pruebas automatizadas y dos fallos corregidos
+
+### Corregido
+- **Servidor**: `/api/update/download` (sin autenticar) usaba el parámetro `platform` tal cual para
+  formar la ruta del fichero; con `platform=..\carpeta` servía el `RSocClient.zip` de otra carpeta
+  del disco, y `Android` con mayúsculas fallaba en discos que distinguen mayúsculas. Ahora solo
+  existen `windows` y `android`, igual que en `/api/update/check`.
+- **Clientes (Windows y Android)**: al recibir un fichero, un nombre `..`, vacío o con `:` hacía
+  caer la sesión (se intentaba crear un fichero sobre la propia carpeta de descargas) o escribía un
+  flujo alternativo de otro fichero en Windows. El nombre se limpia y, si no queda nada, se llama
+  `archivo`. Una oferta repetida con el mismo id cierra el fichero anterior en vez de dejarlo abierto.
+
+### Añadido
+- 162 pruebas automatizadas (`dotnet test RemoteSoc.slnx`): protocolo, servidor en proceso,
+  clientes y configuración. La de extremo a extremo con `RSocRelay.exe` va aparte
+  (`RSOC_E2E_RELAY=1`) y ya no deja el relay vivo al terminar.
+
 ## 2026.09.27.1 — Un error inesperado ya no cierra los clientes
 
 ### Añadido
