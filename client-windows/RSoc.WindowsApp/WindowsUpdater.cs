@@ -15,7 +15,7 @@ internal static class WindowsUpdater
     public static void InstallAndRestart(string zipPath)
     {
         // Ejecutable realmente en marcha (single-file): su nombre define el rol y hay que preservarlo.
-        string exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "RSoc.WindowsApp.exe");
+        string exe = UiHooks.ExePath() ?? Path.Combine(AppContext.BaseDirectory, "RSoc.WindowsApp.exe");
         string appDir = Path.GetDirectoryName(exe)!.TrimEnd('\\');
         string staging = Path.Combine(appDir, ".update_staging");
 
@@ -42,7 +42,7 @@ del "%~f0"
 """;
         File.WriteAllText(cmdPath, cmd);
 
-        Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{cmdPath}\"")
+        UiHooks.Start(new ProcessStartInfo("cmd.exe", $"/c \"{cmdPath}\"")
         {
             CreateNoWindow = true,
             UseShellExecute = false,

@@ -14,8 +14,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.socratic.rsoc</ApplicationId>
-    <ApplicationVersion>26093001</ApplicationVersion>
-    <ApplicationDisplayVersion>2026.09.30.1</ApplicationDisplayVersion>
+    <ApplicationVersion>26100301</ApplicationVersion>
+    <ApplicationDisplayVersion>2026.10.03.1</ApplicationDisplayVersion>
     <!--
       Enables trim analyzers and full trimming during Release mode.
       To learn more, see: https://learn.microsoft.com/dotnet/core/deploying/trimming/trimming-options#trimming-granularity
@@ -23,6 +23,7 @@
     <TrimMode>full</TrimMode>
   </PropertyGroup>
 </Project>
+
 
 
 

@@ -10,18 +10,18 @@ internal static class AutoStart
     // Valor por ejecutable (RSoc-RSocGestor / RSoc-RSocRemoto): así gestor y remoto pueden
     // arrancar ambos con Windows sin pisarse la entrada.
     private static string ValueName =>
-        "RSoc-" + Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "RSoc");
+        "RSoc-" + Path.GetFileNameWithoutExtension(UiHooks.ExePath() ?? "RSoc");
 
     public static void Apply(bool enable)
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true)
-                            ?? Registry.CurrentUser.CreateSubKey(RunKey);
+            using var key = UiHooks.CurrentUser().OpenSubKey(RunKey, writable: true)
+                            ?? UiHooks.CurrentUser().CreateSubKey(RunKey);
             if (key is null) return;
             if (enable)
             {
-                var exe = Environment.ProcessPath;
+                var exe = UiHooks.ExePath();
                 if (!string.IsNullOrEmpty(exe)) key.SetValue(ValueName, $"\"{exe}\"");
             }
             else

@@ -17,11 +17,7 @@ internal static class CrashGuard
         // Sin esto, WinForms enseña su diálogo de «excepción no controlada» con la traza en inglés
         // y el botón «Salir». Así pasa por ThreadException y lo decidimos aquí.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException += (_, e) =>
-        {
-            FileLog.Error("Excepción no controlada en el hilo de la interfaz", e.Exception);
-            ShowNotice();
-        };
+        Application.ThreadException += (_, e) => OnUiException(e.Exception);
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             FileLog.Error("Excepción no observada en una tarea", e.Exception);
@@ -33,6 +29,13 @@ internal static class CrashGuard
     }
 
     /// <summary>Un aviso cada vez: si el fallo se repite (un temporizador) no se apilan ventanas.</summary>
+    /// <summary>Un error en el hilo de la interfaz: al log y un aviso; el programa sigue.</summary>
+    internal static void OnUiException(Exception exception)
+    {
+        FileLog.Error("Excepción no controlada en el hilo de la interfaz", exception);
+        ShowNotice();
+    }
+
     private static void ShowNotice()
     {
         if (Interlocked.Exchange(ref _showing, 1) == 1) return;
@@ -43,8 +46,7 @@ internal static class CrashGuard
             var text = es
                 ? "Ha fallado algo que no se esperaba, pero RSoc sigue abierto. Si se repite, vuelve a intentar lo que hacías o reinicia el programa; para avisar del fallo, envía el log que queda en:\n" + log
                 : "Something unexpected failed, but RSoc is still open. If it happens again, try what you were doing once more or restart the program; to report it, send the log saved in:\n" + log;
-            MessageBox.Show(text, es ? "RSoc: algo ha fallado" : "RSoc: something went wrong",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UiHooks.Message(text, es ? "RSoc: algo ha fallado" : "RSoc: something went wrong", MessageBoxIcon.Warning);
         }
         catch (Exception ex)
         {

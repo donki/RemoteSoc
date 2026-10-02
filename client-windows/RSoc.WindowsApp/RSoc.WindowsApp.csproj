@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="RSoc.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\RSoc.Client\RSoc.Client.csproj" />
     <ProjectReference Include="..\..\src\RSoc.Protocol\RSoc.Protocol.csproj" />
   </ItemGroup>

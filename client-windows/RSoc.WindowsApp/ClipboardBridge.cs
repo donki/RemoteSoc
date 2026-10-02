@@ -51,7 +51,7 @@ public sealed class ClipboardBridge : NativeWindow, IDisposable
             try
             {
                 _suppress = true;
-                Clipboard.SetText(text);
+                UiHooks.WriteClipboard(text);
             }
             catch { }
             finally { _suppress = false; }
@@ -64,8 +64,8 @@ public sealed class ClipboardBridge : NativeWindow, IDisposable
         {
             try
             {
-                if (Clipboard.ContainsText())
-                    LocalTextCopied?.Invoke(Clipboard.GetText());
+                if (UiHooks.ReadClipboard() is { } text)
+                    LocalTextCopied?.Invoke(text);
             }
             catch { }
         }

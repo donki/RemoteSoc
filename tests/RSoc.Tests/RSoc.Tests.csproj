@@ -1,7 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -25,10 +26,10 @@
     <ProjectReference Include="..\..\client-windows\RSoc.Client\RSoc.Client.csproj" />
   </ItemGroup>
 
-  <!-- Lógica pura del cliente de Windows (WinForms, net10.0-windows): se enlaza el fichero en vez
-       de referenciar el proyecto, que arrastraría la interfaz y el núcleo nativo. -->
+  <!-- El cliente de Windows entero (WinForms, net10.0-windows): las ventanas se prueban con
+       UiHooks (red, avisos, dialogos, registro y portapapeles de mentira). -->
   <ItemGroup>
-    <Compile Include="..\..\client-windows\RSoc.WindowsApp\ClientConfig.cs" Link="Linked\ClientConfig.cs" />
+    <ProjectReference Include="..\..\client-windows\RSoc.WindowsApp\RSoc.WindowsApp.csproj" />
   </ItemGroup>
 
 </Project>

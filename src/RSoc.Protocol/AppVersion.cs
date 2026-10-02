@@ -9,7 +9,7 @@ namespace RSoc.Protocol;
 public static class AppVersion
 {
     /// <summary>VersiÃ³n de ESTE build (semÃ¡ntica MAJOR.MINOR.PATCH[.BUILD]).</summary>
-    public const string Current = "2026.09.30.1";
+    public const string Current = "2026.10.03.1";
 
     /// <summary>
     /// Compara dos versiones tipo "1.2.3". Devuelve &gt;0 si <paramref name="a"/> es mÃ¡s nueva que
@@ -40,6 +40,7 @@ public static class AppVersion
         return v;
     }
 }
+
 
 
 

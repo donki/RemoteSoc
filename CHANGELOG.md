@@ -5,6 +5,25 @@ Registro de cambios de RSoc. Versionado por fecha **`AAAA.MM.DD.N`** (constante 
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.10.03.1 — Pruebas del cliente de Windows
+
+### Añadido
+- El banco de pruebas maneja ahora también el **cliente de Windows de verdad** (WinForms) en un
+  hilo STA: la ventana del gestor contra el servidor en proceso (conectar, lista por grupos, mover
+  de grupo, RDP, conectar con contraseña, confirmar el control, bandeja, enviar ficheros), los
+  diálogos propios, el cromo (barra, pantalla completa), el arranque con Windows, el aviso de
+  errores, el portapapeles compartido y el actualizador. Lo que el cliente pide a Windows o a la
+  red (HTTP, avisos, diálogos, programas, registro, portapapeles, elegir ficheros) pasa por
+  `UiHooks`, que en las pruebas se cambia por dobles.
+- **170 pruebas** (171 con la de extremo a extremo, que sigue detrás de `RSOC_E2E_RELAY=1`) y
+  **50,8 %** de cobertura sobre toda la aplicación (antes 162 y 28,9 % con la misma medida, que ya
+  no excluye el código generado por el compilador: los `async` y las lambdas cuentan).
+
+### Pendiente
+- Llegar al 90 %: faltan el cliente Android (≈ 540 líneas que no corren fuera de Android), las
+  sesiones de vídeo con el núcleo nativo (`SessionHost`, `SessionViewer`, `ViewerForm`) y la
+  ventana del agente (`RemoteForm`). El plan está en la lista de tareas.
+
 ## 2026.09.30.1 — Pruebas automatizadas y dos fallos corregidos
 
 ### Corregido

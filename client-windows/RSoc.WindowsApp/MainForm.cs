@@ -227,8 +227,7 @@ public sealed class MainForm : ChromeForm
         var d = SelectedDevice();
         if (d is null)
         {
-            MessageBox.Show("Selecciona primero un equipo de la lista.", "RSoc",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            UiHooks.Message("Selecciona primero un equipo de la lista.", "RSoc", MessageBoxIcon.Information);
             return;
         }
         var addr = InputBox.ShowText("Escritorio remoto (RDP)",
@@ -239,14 +238,13 @@ public sealed class MainForm : ChromeForm
         {
             var psi = new System.Diagnostics.ProcessStartInfo("mstsc.exe") { UseShellExecute = true };
             psi.ArgumentList.Add($"/v:{addr.Trim()}");
-            System.Diagnostics.Process.Start(psi);
+            UiHooks.Start(psi);
             FileLog.Info($"Escritorio remoto (RDP) lanzado contra '{addr.Trim()}' (equipo '{d.Alias}')");
         }
         catch (Exception ex)
         {
             FileLog.Error($"No se pudo abrir Escritorio remoto contra '{addr.Trim()}'", ex);
-            MessageBox.Show($"No se pudo abrir Escritorio remoto: {ex.Message}", "RSoc",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UiHooks.Message($"No se pudo abrir Escritorio remoto: {ex.Message}", "RSoc", MessageBoxIcon.Warning);
         }
     }
 
@@ -313,8 +311,7 @@ public sealed class MainForm : ChromeForm
         catch (Exception ex)
         {
             FileLog.Error($"No se pudo mover '{d.Alias}' al grupo '{group.Trim()}'", ex);
-            MessageBox.Show($"No se pudo mover de grupo: {ex.Message}", "RSoc",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UiHooks.Message($"No se pudo mover de grupo: {ex.Message}", "RSoc", MessageBoxIcon.Warning);
         }
     }
 
@@ -323,7 +320,7 @@ public sealed class MainForm : ChromeForm
         FileLog.Info("Gestor iniciando: agente + consola de dispositivos");
         AutoStart.Apply(_cfg.AutoStart); // arranque con Windows (activo por defecto)
 
-        _http = RSocHttp.Create(_cfg.Server, _cfg.AcceptSelfSignedCerts); // HTTPS
+        _http = UiHooks.CreateHttp(_cfg); // HTTPS
         _api = new RSocApiClient(_http);
 
         _clip = new ClipboardBridge(this);
@@ -418,15 +415,14 @@ public sealed class MainForm : ChromeForm
         lock (_hosts) targets = _hosts.Select(s => s.Host).ToList();
         if (targets.Count == 0) return;
 
-        using var dlg = new OpenFileDialog { Title = "Enviar archivo a los equipos remotos conectados", Multiselect = true };
-        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        if (UiHooks.PickFiles(this, "Enviar archivo a los equipos remotos conectados") is not { } files) return;
 
-        foreach (var f in dlg.FileNames)
+        foreach (var f in files)
             foreach (var h in targets)
             {
                 try { await h.SendFileAsync(f, _cts.Token); } catch { }
             }
-        ShowHint($"Enviado: {string.Join(", ", dlg.FileNames.Select(Path.GetFileName))}");
+        ShowHint($"Enviado: {string.Join(", ", files.Select(Path.GetFileName))}");
     }
 
     private void ShowHint(string text)
@@ -580,7 +576,7 @@ public sealed class MainForm : ChromeForm
             SetForegroundWindow(f.Handle);
             System.Media.SystemSounds.Exclamation.Play();
         };
-        return f.ShowDialog() == DialogResult.Yes;
+        return UiHooks.ShowDialog(f) == DialogResult.Yes;
     }
 
     private async Task ConnectSelectedAsync()
@@ -603,7 +599,7 @@ public sealed class MainForm : ChromeForm
         catch (Exception ex)
         {
             FileLog.Error($"No se pudo conectar a '{target.Alias}' ({target.DeviceId})", ex);
-            MessageBox.Show($"No se pudo conectar: {ex.Message}", "RSoc", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UiHooks.Message($"No se pudo conectar: {ex.Message}", "RSoc", MessageBoxIcon.Warning);
         }
     }
 }

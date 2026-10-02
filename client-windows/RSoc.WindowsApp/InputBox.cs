@@ -32,7 +32,7 @@ internal static class InputBox
         form.AcceptButton = ok;
         form.CancelButton = cancel;
 
-        return form.ShowDialog() == DialogResult.OK ? input.Text : null;
+        return UiHooks.ShowDialog(form) == DialogResult.OK ? input.Text : null;
     }
 
     /// <summary>Diálogo modal para introducir texto plano (visible), p.ej. el nombre de un grupo.</summary>
@@ -62,6 +62,6 @@ internal static class InputBox
         form.CancelButton = cancel;
         input.SelectAll();
 
-        return form.ShowDialog() == DialogResult.OK ? input.Text : null;
+        return UiHooks.ShowDialog(form) == DialogResult.OK ? input.Text : null;
     }
 }
