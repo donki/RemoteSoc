@@ -5,7 +5,10 @@ Registro de cambios de RSoc. Versionado por fecha **`AAAA.MM.DD.N`** (constante 
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
-## Sin publicar
+## 2026.10.16.1 — Menús con el aspecto común de las apps sOC
+
+Los menús del botón derecho, los de «▾» del visor y el del icono junto al reloj tienen el mismo
+aspecto que en el resto de aplicaciones sOC, con iconos, en tema claro y oscuro.
 
 ### Cambiado
 - Cliente de Windows: menús contextuales y de bandeja con el aspecto común de las apps sOC
