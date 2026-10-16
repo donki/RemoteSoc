@@ -129,11 +129,12 @@ public sealed class ViewerForm : ChromeForm
     private void ShowMonitorMenu()
     {
         if (_monitorCount <= 1) return;
-        var menu = new ContextMenuStrip();
+        var menu = SocMenu.Create();   // aspecto común de las apps sOC (General 6.14)
         for (int i = 0; i < _monitorCount; i++)
         {
             int idx = i;
-            var item = new ToolStripMenuItem($"Pantalla {i + 1}") { Checked = i == _currentMonitor };
+            var item = SocMenu.Item($"Pantalla {i + 1}", SocMenu.GlyphMonitor);
+            item.Checked = i == _currentMonitor;
             item.Click += (_, _) => _ = _viewer.SendSelectMonitorAsync(idx, _cts.Token);
             menu.Items.Add(item);
         }
@@ -142,15 +143,17 @@ public sealed class ViewerForm : ChromeForm
 
     private void ShowQualityMenu()
     {
-        var menu = new ContextMenuStrip();
+        var menu = SocMenu.Create();   // aspecto común de las apps sOC (General 6.14)
         foreach (var (label, q) in QualityLevels)
         {
-            var item = new ToolStripMenuItem($"{label} ({q})") { Checked = q == _quality };
+            var item = SocMenu.Item($"{label} ({q})", SocMenu.GlyphQuality);
+            item.Checked = q == _quality;
             item.Click += (_, _) => { _quality = q; ApplyQuality(); };
             menu.Items.Add(item);
         }
-        menu.Items.Add(new ToolStripSeparator());
-        var bw = new ToolStripMenuItem("Blanco y negro") { Checked = _grayscale };
+        menu.Items.Add(SocMenu.Separator());
+        var bw = SocMenu.Item("Blanco y negro", SocMenu.GlyphGrayscale);
+        bw.Checked = _grayscale;
         bw.Click += (_, _) => { _grayscale = !_grayscale; ApplyQuality(); };
         menu.Items.Add(bw);
         menu.Show(_qualityBtn, new Point(0, _qualityBtn.Height));

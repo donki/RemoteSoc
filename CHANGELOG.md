@@ -5,6 +5,13 @@ Registro de cambios de RSoc. Versionado por fecha **`AAAA.MM.DD.N`** (constante 
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## Sin publicar
+
+### Cambiado
+- Cliente de Windows: menús contextuales y de bandeja con el aspecto común de las apps sOC
+  (General 6.14): tarjeta con esquinas redondeadas, iconos planos, resaltado índigo y tema claro u
+  oscuro según Windows.
+
 ## 2026.10.03.1 — Pruebas del cliente de Windows
 
 ### Añadido

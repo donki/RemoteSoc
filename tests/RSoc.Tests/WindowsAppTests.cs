@@ -404,5 +404,63 @@ public sealed class WindowsAppTests : IDisposable
     }
 }
 
+/// <summary>Menús con el aspecto común de las apps sOC (General 6.14), sin abrir ninguna ventana.</summary>
+public sealed class SocMenuTests
+{
+    [Fact]
+    public void Menu_TieneElAspectoComun_YSePintaSinErrores()
+    {
+        Sta.Run(() =>
+        {
+            using var menu = SocMenu.Create();
+            var open = SocMenu.Item("Abrir RSoc", SocMenu.GlyphOpen);
+            var check = SocMenu.Item("Confirmar cuando me controlen", SocMenu.GlyphShield);
+            check.Checked = true;
+            var off = SocMenu.Item("Desactivado", SocMenu.GlyphMove, danger: true);
+            off.Enabled = false;
+            var sub = SocMenu.Item("Submenú", SocMenu.GlyphQuality);
+            sub.DropDownItems.Add(SocMenu.Item("Dentro", SocMenu.GlyphMonitor));
+            menu.Items.AddRange(new ToolStripItem[] { open, check, SocMenu.Separator(), off, sub });
+
+            Assert.Same(SocMenu.Renderer, menu.Renderer);
+            Assert.False(menu.DropShadowEnabled);
+            Assert.False(menu.ShowImageMargin);
+            Assert.Same(SocMenu.Renderer, sub.DropDown.Renderer);
+
+            // Lo que hace el menú al abrirse, pero sin enseñarlo: ventana creada, medida y tamaño.
+            _ = menu.Handle;
+            SocMenu.Measure(menu, 240);
+            typeof(ToolStripDropDown).GetMethod("AdjustSize", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(menu, null);
+            menu.PerformLayout();
+            Assert.Equal(new Padding(5), menu.Padding);
+            Assert.True(menu.Width >= 240, $"ancho {menu.Width}");
+            Assert.All(menu.Items.OfType<ToolStripMenuItem>(), i => Assert.Equal(32, i.Height));
+            Assert.Equal(9, menu.Items[2].Height);
+            var row = SocMenuRenderer.Row(check);
+            Assert.Equal(menu.Width - 10, row.Width);
+            Assert.Equal(5, check.Bounds.X + row.X);
+            Assert.All(menu.Items.OfType<ToolStripMenuItem>(), i => Assert.True(i.Bounds.Right >= menu.Width - 5, $"{i.Text}: {i.Bounds} en {menu.Width}"));
+
+            // Pinta el menú (contenedor, elementos, marca, flecha, separador) en un mapa de bits.
+            open.Select();
+            using var bmp = new Bitmap(menu.Width, menu.Height);
+            menu.DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size));
+            Assert.Equal(SocMenu.Renderer.Palette.Card.ToArgb(), bmp.GetPixel(menu.Width / 2, menu.Height - 3).ToArgb());
+            if (Environment.GetEnvironmentVariable("RSOC_MENU_PNG") is { Length: > 0 } png)
+                bmp.Save(png);
+        });
+    }
+
+    [Fact]
+    public void Paleta_ClaraYOscura_ComoScreenShare()
+    {
+        Assert.Equal(Color.FromArgb(0xFF, 0xFF, 0xFF).ToArgb(), SocMenuPalette.Light.Card.ToArgb());
+        Assert.Equal(Color.FromArgb(0xE4, 0xE1, 0xFF).ToArgb(), SocMenuPalette.Light.Selection.ToArgb());
+        Assert.Equal(Color.FromArgb(0x20, 0x1F, 0x27).ToArgb(), SocMenuPalette.Dark.Card.ToArgb());
+        Assert.Equal(Color.FromArgb(0xA9, 0xA3, 0xFF).ToArgb(), SocMenuPalette.Dark.Accent.ToArgb());
+        Assert.Equal(SocMenuPalette.Light.Danger, SocMenuPalette.Dark.Danger);
+    }
+}
+
 [CollectionDefinition("UiHooks", DisableParallelization = true)]
 public sealed class UiHooksCollection;

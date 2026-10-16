@@ -213,11 +213,12 @@ public sealed class MainForm : ChromeForm
 
     private void BuildDeviceMenu()
     {
-        _deviceMenu = new ContextMenuStrip();
-        _deviceMenu.Items.Add("Conectar (RSoc)", null, async (_, _) => await ConnectSelectedAsync());
-        _deviceMenu.Items.Add("Escritorio remoto (RDP)", null, (_, _) => ConnectRdpSelected());
-        _deviceMenu.Items.Add(new ToolStripSeparator());
-        _deviceMenu.Items.Add("Mover a grupo…", null, async (_, _) => await MoveSelectedToGroupAsync());
+        // Menú con el aspecto común de las apps sOC (General 6.14).
+        _deviceMenu = SocMenu.Create();
+        _deviceMenu.Items.Add(SocMenu.Item("Conectar (RSoc)", SocMenu.GlyphConnect, async (_, _) => await ConnectSelectedAsync()));
+        _deviceMenu.Items.Add(SocMenu.Item("Escritorio remoto (RDP)", SocMenu.GlyphRdp, (_, _) => ConnectRdpSelected()));
+        _deviceMenu.Items.Add(SocMenu.Separator());
+        _deviceMenu.Items.Add(SocMenu.Item("Mover a grupo…", SocMenu.GlyphMove, async (_, _) => await MoveSelectedToGroupAsync()));
     }
 
     // Abre el cliente de Escritorio remoto de Windows (mstsc.exe) contra el equipo seleccionado.
@@ -477,19 +478,22 @@ public sealed class MainForm : ChromeForm
 
     private void BuildTray()
     {
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Abrir RSoc", null, (_, _) => ShowFromTray());
+        // Menú de la bandeja con el aspecto común de las apps sOC (General 6.14).
+        var menu = SocMenu.Create();
+        menu.Items.Add(SocMenu.Item("Abrir RSoc", SocMenu.GlyphOpen, (_, _) => ShowFromTray()));
 
-        _confirmMenuItem = new ToolStripMenuItem("Confirmar cuando me controlen", null,
-            (_, _) => SetConfirmAccess(!_confirmAccess)) { Checked = _confirmAccess };
+        _confirmMenuItem = SocMenu.Item("Confirmar cuando me controlen", SocMenu.GlyphShield,
+            (_, _) => SetConfirmAccess(!_confirmAccess));
+        _confirmMenuItem.Checked = _confirmAccess;
         menu.Items.Add(_confirmMenuItem);
 
-        var autoItem = new ToolStripMenuItem("Iniciar con Windows") { Checked = _cfg.AutoStart };
+        var autoItem = SocMenu.Item("Iniciar con Windows", SocMenu.GlyphStartup);
+        autoItem.Checked = _cfg.AutoStart;
         autoItem.Click += (_, _) => { autoItem.Checked = !autoItem.Checked; SetAutoStart(autoItem.Checked); };
         menu.Items.Add(autoItem);
 
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Salir", null, (_, _) => { _reallyExit = true; Close(); });
+        menu.Items.Add(SocMenu.Separator());
+        menu.Items.Add(SocMenu.Item("Salir", SocMenu.GlyphExit, (_, _) => { _reallyExit = true; Close(); }));
 
         _tray = new NotifyIcon
         {
