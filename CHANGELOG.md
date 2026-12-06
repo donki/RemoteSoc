@@ -1,9 +1,15 @@
-# Changelog
+﻿# Changelog
 
 Registro de cambios de RSoc. Versionado por fecha **`AAAA.MM.DD.N`** (constante única
 [`AppVersion.Current`](src/RSoc.Protocol/AppVersion.cs)); el build `N` se incrementa
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
+
+## Sin versión nueva (2026-12-06) — Cobertura con la medida común
+
+- Solo pruebas: `tools/cobertura.ps1` mide la cobertura de toda la app con el script común
+  `Mobile/Shared/cobertura-app.py` (General §8.6: solo código ejecutable) y se borra el propio
+  `tools/cobertura-app.py`. 173 pruebas (172 pasan, 1 omitida); **53,7 %** de toda la app.
 
 ## 2026.10.16.1 — Menús con el aspecto común de las apps sOC
 
