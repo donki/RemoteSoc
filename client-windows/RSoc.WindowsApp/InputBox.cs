@@ -18,6 +18,7 @@ internal static class InputBox
 
         var label = new Label { Left = 12, Top = 12, Width = 344, Text = prompt };
         var input = new TextBox { Left = 12, Top = 38, Width = 344, Text = defaultValue, UseSystemPasswordChar = true };
+        input.ContextMenuStrip = SocMenu.ForText(input);
         var show = new CheckBox { Left = 12, Top = 68, Width = 200, Text = "Ver contraseña" };
         show.CheckedChanged += (_, _) => input.UseSystemPasswordChar = !show.Checked;
 
@@ -51,6 +52,7 @@ internal static class InputBox
 
         var label = new Label { Left = 12, Top = 12, Width = 344, Text = prompt };
         var input = new TextBox { Left = 12, Top = 38, Width = 344, Text = defaultValue };
+        input.ContextMenuStrip = SocMenu.ForText(input);
         var ok = new Button { Text = "Aceptar", Left = 196, Top = 74, Width = 75, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "Cancelar", Left = 281, Top = 74, Width = 75, DialogResult = DialogResult.Cancel };
 

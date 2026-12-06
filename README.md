@@ -6,7 +6,7 @@ Cambios en [CHANGELOG.md](CHANGELOG.md); paquetes en las releases del repositori
 
 ## Pruebas
 
-A 2026-12-06: **173 pruebas** (172 pasan, 0 fallan; 1 omitida: la de extremo a extremo con
+A 2026-12-07: **174 pruebas** (173 pasan, también `WindowsAppTests`, que abre las ventanas, 0 fallan; 1 omitida: la de extremo a extremo con
 `RSocRelay.exe`, que solo corre con `RSOC_E2E_RELAY=1`). El banco tarda **unos 19 s** (`dotnet test
 --no-build`, con cobertura y el equipo cargado).
 

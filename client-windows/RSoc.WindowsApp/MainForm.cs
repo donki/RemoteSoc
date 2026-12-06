@@ -502,7 +502,8 @@ public sealed class MainForm : ChromeForm
             Visible = true,
             ContextMenuStrip = menu,
         };
-        _tray.DoubleClick += (_, _) => ShowFromTray();
+        // Clic izquierdo = abrir (General 6.14); el derecho saca el menú.
+        _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
     }
 
     private void ShowFromTray()

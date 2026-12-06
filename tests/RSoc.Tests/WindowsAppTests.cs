@@ -367,6 +367,13 @@ public sealed class WindowsAppTests : IDisposable
             Assert.True(cfg.AutoStart);
             tray.ContextMenuStrip.Items[0].PerformClick();    // abrir
             Assert.True(f.Visible);
+            // Un clic izquierdo en el icono abre la ventana; el derecho no (saca el menú).
+            var click = typeof(NotifyIcon).GetMethod("OnMouseClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            f.Hide();
+            click.Invoke(tray, [new MouseEventArgs(MouseButtons.Right, 1, 0, 0, 0)]);
+            Assert.False(f.Visible);
+            click.Invoke(tray, [new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)]);
+            Assert.True(f.Visible);
 
             // pedir permiso cuando alguien quiere controlar este equipo
             Answer(null, "Permitir");
@@ -407,6 +414,81 @@ public sealed class WindowsAppTests : IDisposable
 /// <summary>Menús con el aspecto común de las apps sOC (General 6.14), sin abrir ninguna ventana.</summary>
 public sealed class SocMenuTests
 {
+    [Fact]
+    public void Cuadro_de_texto_lleva_cortar_copiar_pegar_y_seleccionar_todo()
+    {
+        var (read, write) = (UiHooks.ReadClipboard, UiHooks.WriteClipboard);
+        string? clipboard = null;
+        UiHooks.ReadClipboard = () => clipboard;
+        UiHooks.WriteClipboard = t => clipboard = t;
+        try
+        {
+            Sta.Run(() =>
+            {
+                using var box = new TextBox { Text = "hola mundo" };
+                using var menu = SocMenu.ForText(box);
+                var opening = typeof(ToolStripDropDown).GetMethod("OnOpening", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                void Open() => opening.Invoke(menu, [new System.ComponentModel.CancelEventArgs()]);
+                var items = menu.Items.OfType<ToolStripMenuItem>().ToList();
+                Assert.Equal(["Cortar", "Copiar", "Pegar", "Seleccionar todo"], items.Select(i => i.Text));
+                Assert.Equal([SocMenu.GlyphCut, SocMenu.GlyphCopy, SocMenu.GlyphPaste, SocMenu.GlyphSelectAll], items.Cast<SocMenuItem>().Select(i => i.Glyph));
+
+                Open();   // sin seleccion ni portapapeles: solo seleccionar todo
+                Assert.Equal([false, false, false, true], items.Select(i => i.Enabled));
+                items[3].PerformClick();
+                Assert.Equal(10, box.SelectionLength);
+                Open();
+                Assert.Equal([true, true, false, true], items.Select(i => i.Enabled));
+                items[1].PerformClick();
+                Assert.Equal("hola mundo", clipboard);
+                box.Select(0, 5);
+                items[0].PerformClick();
+                Assert.Equal(("hola ", "mundo"), (clipboard, box.Text));
+                box.Select(box.TextLength, 0);
+                Open();
+                Assert.True(items[2].Enabled);
+                items[2].PerformClick();
+                Assert.Equal("mundohola ", box.Text);
+
+                // Contraseña oculta: ni cortar ni copiar.
+                using var secret = new TextBox { Text = "clave", UseSystemPasswordChar = true };
+                using var secretMenu = SocMenu.ForText(secret);
+                secret.SelectAll();
+                opening.Invoke(secretMenu, [new System.ComponentModel.CancelEventArgs()]);
+                Assert.False(secretMenu.Items[0].Enabled);
+                Assert.False(secretMenu.Items[1].Enabled);
+
+                // Capturas en claro y oscuro, dibujadas sin enseñar el menú (solo con SOC_MENU_SHOTS=carpeta).
+                if (Environment.GetEnvironmentVariable("SOC_MENU_SHOTS") is { Length: > 0 } folder)
+                {
+                    Directory.CreateDirectory(folder);
+                    clipboard = "algo";
+                    foreach (var (name, palette) in new[] { ("claro", SocMenuPalette.Light), ("oscuro", SocMenuPalette.Dark) })
+                    {
+                        using var sample = new TextBox { Text = "Texto de ejemplo" };
+                        sample.SelectAll();
+                        using var shot = SocMenu.ForText(sample);
+                        shot.Renderer = new SocMenuRenderer(palette);
+                        shot.BackColor = palette.Card;
+                        shot.ForeColor = palette.Text;
+                        opening.Invoke(shot, [new System.ComponentModel.CancelEventArgs()]);
+                        _ = shot.Handle;
+                        SocMenu.Measure(shot, 240);
+                        typeof(ToolStripDropDown).GetMethod("AdjustSize", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(shot, null);
+                        shot.PerformLayout();
+                        using var bmp = new System.Drawing.Bitmap(shot.Width, shot.Height);
+                        shot.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, shot.Width, shot.Height));
+                        bmp.Save(Path.Combine(folder, $"RemoteSoc-{name}.png"));
+                    }
+                }
+            });
+        }
+        finally
+        {
+            (UiHooks.ReadClipboard, UiHooks.WriteClipboard) = (read, write);
+        }
+    }
+
     [Fact]
     public void Menu_TieneElAspectoComun_YSePintaSinErrores()
     {

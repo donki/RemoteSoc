@@ -5,6 +5,16 @@ Registro de cambios de RSoc. Versionado por fecha **`AAAA.MM.DD.N`** (constante 
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.07.1 — Menú de los cuadros de texto y la bandeja con un clic
+
+- Cliente de Windows: **botón derecho en los cuadros de texto** (los de pedir un dato o una
+  contraseña): Cortar, Copiar, Pegar y Seleccionar todo, con sus iconos y el aspecto común de los
+  menús sOC (General §6.14), en vez del menú gris de Windows. En una contraseña oculta no se puede ni
+  cortar ni copiar; lo que no se puede hacer sale apagado.
+- **Un clic en el icono de la bandeja abre la ventana** (antes, doble clic), en el gestor y en el
+  remoto; el botón derecho sigue sacando el menú.
+- Pruebas: 174 (173 pasan, 1 omitida), también `WindowsAppTests`, que abre las ventanas.
+
 ## Sin versión nueva (2026-12-06) — Cobertura con la medida común
 
 - Solo pruebas: `tools/cobertura.ps1` mide la cobertura de toda la app con el script común

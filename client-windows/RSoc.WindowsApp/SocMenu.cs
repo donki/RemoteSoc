@@ -44,6 +44,43 @@ internal static class SocMenu
         return item;
     }
 
+    // Los del menú de los cuadros de texto (los mismos glifos que en las apps WPF).
+    public const string GlyphCut = "\uE8C6";        // Cut
+    public const string GlyphCopy = "\uE8C8";       // Copy
+    public const string GlyphPaste = "\uE77F";      // Paste
+    public const string GlyphSelectAll = "\uE8B3";  // SelectAll
+
+    /// <summary>
+    /// El menú de un cuadro de texto (General 6.14) en vez del gris del sistema: Cortar, Copiar,
+    /// Pegar y Seleccionar todo, con iconos; cada uno se apaga cuando no hay qué hacer (en una
+    /// contraseña oculta no se corta ni se copia). El portapapeles va por <see cref="UiHooks"/>.
+    /// </summary>
+    public static ContextMenuStrip ForText(TextBoxBase box)
+    {
+        var menu = Create();
+        var cut = Item("Cortar", GlyphCut, (_, _) => { Copy(box); if (!box.ReadOnly) box.SelectedText = ""; });
+        var copy = Item("Copiar", GlyphCopy, (_, _) => Copy(box));
+        var paste = Item("Pegar", GlyphPaste, (_, _) => { if (UiHooks.ReadClipboard() is { } text) box.SelectedText = text; });
+        var all = Item("Seleccionar todo", GlyphSelectAll, (_, _) => box.SelectAll());
+        menu.Items.AddRange([cut, copy, paste, Separator(), all]);
+        menu.Opening += (_, _) =>
+        {
+            var hidden = box is TextBox { UseSystemPasswordChar: true } or TextBox { PasswordChar: not '\0' };
+            var selected = box.SelectionLength > 0 && !hidden;
+            cut.Enabled = selected && !box.ReadOnly;
+            copy.Enabled = selected;
+            paste.Enabled = !box.ReadOnly && UiHooks.ReadClipboard() is { Length: > 0 };
+            all.Enabled = box.TextLength > 0;
+        };
+        return menu;
+    }
+
+    private static void Copy(TextBoxBase box)
+    {
+        if (box.SelectionLength > 0)
+            UiHooks.WriteClipboard(box.SelectedText);
+    }
+
     public static ToolStripSeparator Separator() => new()
     {
         AutoSize = false,
