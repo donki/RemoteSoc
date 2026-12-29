@@ -110,6 +110,7 @@ internal static class L
         ["Ajustes"] = "Settings",
         ["Novedades"] = "What's new",
         ["Salir"] = "Exit",
+        [" (remoto)"] = " (remote)",
         ["Sigue activo en la bandeja del sistema."] = "Still running in the notification area.",
         ["RemoteSoc gestor: {0}"] = "RemoteSoc manager: {0}",
         ["RemoteSoc remoto: {0}"] = "RemoteSoc remote: {0}",

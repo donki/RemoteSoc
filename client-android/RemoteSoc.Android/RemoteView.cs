@@ -1,17 +1,20 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
+using Android.Views.InputMethods;
+using RemoteSoc.Client;
+using RemoteSoc.Protocol;
 
 namespace RemoteSoc.Android;
 
 /// <summary>
-/// Vista de control remoto 100% por gestos (estilo touchpad), pensada para móvil:
+/// Vista de control remoto por gestos, pensada para móvil:
 ///   · 1 dedo arrastra → mueve el cursor (auto-paneo al ampliar para mantenerlo visible).
-///   · Tocar → clic izquierdo. Doble toque → doble clic.
-///   · Mantener pulsado y arrastrar → arrastrar con el botón izquierdo pulsado.
+///   · Tocar → clic izquierdo donde se toca. Doble toque → doble clic.
+///   · Mantener pulsado → clic donde está el cursor; sin levantar el dedo, arrastra.
 ///   · 2 dedos toque → clic derecho. 2 dedos arrastrar → rueda/scroll.
 ///   · Pellizco → zoom.
-/// Expone eventos de input que la actividad reenvía a la sesión.
+/// Recibe además el teclado del móvil. Expone eventos de input que la actividad reenvía a la sesión.
 /// </summary>
 public sealed class RemoteView : View
 {
@@ -37,6 +40,9 @@ public sealed class RemoteView : View
     public event Action<int, int>? Move;       // cursor normalizado 0..65535
     public event Action<int, bool>? ButtonEvent; // code (0=izq,1=der,2=medio), down
     public event Action<int>? Wheel;            // delta (±120)
+    public event Action<InputMessage>? Typed;   // teclas y texto del teclado del móvil
+
+    private readonly RemoteKeyboard _keyboard;
 
     public RemoteView(Context c) : base(c)
     {
@@ -44,6 +50,9 @@ public sealed class RemoteView : View
         _gestureDet = new GestureDetector(c, new GestureListener(this));
         _slop = ViewConfiguration.Get(c)!.ScaledTouchSlop;
         SetBackgroundColor(AndroidTheme.Canvas);
+        _keyboard = new RemoteKeyboard(m => Typed?.Invoke(m));
+        Focusable = FocusableInTouchMode = true;
+        if (OperatingSystem.IsAndroidVersionAtLeast(26)) DefaultFocusHighlightEnabled = false;
     }
 
     // La imagen la cambia el hilo de la sesión y la dibuja el de la interfaz.
@@ -139,17 +148,110 @@ public sealed class RemoteView : View
         return true;
     }
 
+    // --- Teclado ---
+
+    private InputMethodManager Ime => (InputMethodManager)Context!.GetSystemService(Context.InputMethodService)!;
+
+    public void ShowKeyboard()
+    {
+        RequestFocus();
+        Ime.ShowSoftInput(this, ShowFlags.Implicit);
+    }
+
+    public void HideKeyboard() => Ime.HideSoftInputFromWindow(WindowToken, HideSoftInputFlags.None);
+
+    public override bool OnCheckIsTextEditor() => true;
+
+    public override IInputConnection? OnCreateInputConnection(EditorInfo? info)
+    {
+        // Sin sugerencias ni aprendizaje: lo que se escribe en el otro equipo no es cosa del teclado. No se pide el
+        // tipo «contraseña»: algunos móviles sacan entonces un teclado aparte, sin tildes ni eñe.
+        info!.InputType = global::Android.Text.InputTypes.ClassText | global::Android.Text.InputTypes.TextFlagNoSuggestions;
+        info.ImeOptions = (ImeFlags)ImeAction.None | ImeFlags.NoExtractUi | ImeFlags.NoFullscreen | ImeFlags.NoEnterAction
+                          | (ImeFlags)0x1000000 /* NO_PERSONALIZED_LEARNING, desde Android 8 */;
+        _keyboard.FinishComposing();
+        return new Connection(this);
+    }
+
+    // Teclas sueltas: las del teclado en pantalla y las de un teclado físico.
+    private bool HandleKey(KeyEvent e)
+    {
+        int vk = e.KeyCode switch
+        {
+            Keycode.Enter or Keycode.NumpadEnter => RemoteKeyboard.Enter,
+            Keycode.Del => RemoteKeyboard.Backspace,
+            Keycode.ForwardDel => RemoteKeyboard.Delete,
+            Keycode.Tab => RemoteKeyboard.Tab,
+            Keycode.Escape => 0x1B,
+            Keycode.PageUp => 0x21,
+            Keycode.PageDown => 0x22,
+            Keycode.MoveEnd => 0x23,
+            Keycode.MoveHome => 0x24,
+            Keycode.DpadLeft => 0x25,
+            Keycode.DpadUp => 0x26,
+            Keycode.DpadRight => 0x27,
+            Keycode.DpadDown => 0x28,
+            >= Keycode.A and <= Keycode.Z when e.IsCtrlPressed => 'A' + (e.KeyCode - Keycode.A),
+            _ => 0,
+        };
+        int unicode = vk == 0 && !e.IsCtrlPressed ? e.UnicodeChar : 0;
+        if (vk == 0 && unicode <= 0) return false;    // Atrás, volumen…: para Android
+        if (e.Action != KeyEventActions.Down) return true;
+        if (vk != 0) _keyboard.PressKey(vk, e.IsCtrlPressed);
+        else { _keyboard.FinishComposing(); _keyboard.Commit(char.ConvertFromUtf32(unicode)); }
+        return true;
+    }
+
+    public override bool OnKeyDown(Keycode keyCode, KeyEvent? e) => (e is not null && HandleKey(e)) || base.OnKeyDown(keyCode, e);
+    public override bool OnKeyUp(Keycode keyCode, KeyEvent? e) => (e is not null && HandleKey(e)) || base.OnKeyUp(keyCode, e);
+
+    private sealed class Connection(RemoteView v) : BaseInputConnection(v, false)
+    {
+        public override bool CommitText(Java.Lang.ICharSequence? text, int newCursorPosition) { v._keyboard.Commit(text?.ToString() ?? ""); return true; }
+        public override bool SetComposingText(Java.Lang.ICharSequence? text, int newCursorPosition) { v._keyboard.Compose(text?.ToString() ?? ""); return true; }
+        public override bool FinishComposingText() { v._keyboard.FinishComposing(); return true; }
+        public override bool SetComposingRegion(int start, int end) => true;
+        public override bool DeleteSurroundingText(int beforeLength, int afterLength) { v._keyboard.DeleteAround(beforeLength, afterLength); return true; }
+        public override bool PerformEditorAction(ImeAction actionCode) { v._keyboard.PressKey(RemoteKeyboard.Enter); return true; }
+        public override bool SendKeyEvent(KeyEvent? e) => e is not null && (v.HandleKey(e) || base.SendKeyEvent(e));
+    }
+
+    // Al salir el teclado queda menos alto: la imagen conserva su tamaño y se desplaza hasta el cursor.
+    protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
+    {
+        base.OnSizeChanged(w, h, oldw, oldh);
+        if (w != oldw || oldh <= 0 || h <= 0 || _rw <= 0) return;
+        float before = Math.Min((float)oldw / _rw, (float)oldh / _rh) * _zoom;
+        _zoom = Math.Clamp(before / BaseScale, 1f, 6f);
+        if (_zoom <= 1.001f) (_zoom, _panX, _panY) = (1f, 0, 0);
+        EnsureCursorVisible();
+    }
+
+    private void SendCursor()
+    {
+        if (_rw > 0 && _rh > 0)
+            Move?.Invoke(
+                Math.Clamp((int)(_cursor.X / _rw * 65535), 0, 65535),
+                Math.Clamp((int)(_cursor.Y / _rh * 65535), 0, 65535));
+        Invalidate();
+    }
+
+    // Lleva el cursor a donde se ha tocado. En los márgenes, fuera de la imagen, se queda donde estaba.
+    private void PointAt(float x, float y)
+    {
+        float cs = ContentScale, ix = (x - OriginX) / cs, iy = (y - OriginY) / cs;
+        if (ix < 0 || iy < 0 || ix >= _rw || iy >= _rh) return;
+        (_cursor.X, _cursor.Y) = (ix, iy);
+        SendCursor();
+    }
+
     private void MoveCursorBy(float dxView, float dyView)
     {
         float cs = ContentScale;
         _cursor.X = Math.Clamp(_cursor.X + dxView / cs, 0, _rw);
         _cursor.Y = Math.Clamp(_cursor.Y + dyView / cs, 0, _rh);
         EnsureCursorVisible();
-        if (_rw > 0 && _rh > 0)
-            Move?.Invoke(
-                Math.Clamp((int)(_cursor.X / _rw * 65535), 0, 65535),
-                Math.Clamp((int)(_cursor.Y / _rh * 65535), 0, 65535));
-        Invalidate();
+        SendCursor();
     }
 
     private void EnsureCursorVisible()
@@ -210,13 +312,13 @@ public sealed class RemoteView : View
 
         public override bool OnSingleTapUp(MotionEvent e)
         {
-            if (!v._dragging) { v.ButtonEvent?.Invoke(0, true); v.ButtonEvent?.Invoke(0, false); }
+            if (!v._dragging) { v.PointAt(e.GetX(), e.GetY()); v.ButtonEvent?.Invoke(0, true); v.ButtonEvent?.Invoke(0, false); }
             return true;
         }
 
         public override bool OnDoubleTap(MotionEvent e)
         {
-            v.ButtonEvent?.Invoke(0, true); v.ButtonEvent?.Invoke(0, false);
+            // El primer clic ya salió con el primer toque; aquí va solo el segundo, en el mismo sitio.
             v.ButtonEvent?.Invoke(0, true); v.ButtonEvent?.Invoke(0, false);
             return true;
         }

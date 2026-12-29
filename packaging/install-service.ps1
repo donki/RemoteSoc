@@ -9,6 +9,7 @@
 param(
     [int]$ApiPort   = 0,     # 0 = el de remotesoc-server-config.json (21114)
     [int]$RelayPort = 0,     # 0 = el de remotesoc-server-config.json (21117)
+    [string]$Suffix  = "",   # se añade al nombre de los servicios, si en el equipo ya hay otros que se llaman igual
     [switch]$HideKeys        # no enseñar las claves por pantalla (instalación remota)
 )
 $ErrorActionPreference = "Stop"
@@ -18,7 +19,7 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) {
     Write-Host "Elevando a administrador..." -ForegroundColor Yellow
     Start-Process (Get-Process -Id $PID).Path -Verb RunAs -ArgumentList @(
-        "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-ApiPort", $ApiPort, "-RelayPort", $RelayPort)
+        "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-ApiPort", $ApiPort, "-RelayPort", $RelayPort) + $(if ($Suffix) { "-Suffix", $Suffix })
     return
 }
 
@@ -37,7 +38,12 @@ function New-Key([int]$Bytes) {
 }
 
 # Los servicios anteriores se paran antes de tocar nada.
-foreach ($name in @("RemoteSocServer", "RemoteSocRelay")) {
+$names = "RemoteSocServer$Suffix", "RemoteSocRelay$Suffix"
+foreach ($s in Get-CimInstance Win32_Service | Where-Object Name -in $names) {
+    # Con el mismo nombre puede haber otra instalación en marcha: esa no se toca.
+    if ($s.PathName -notlike "*$here\*") { throw "El servicio $($s.Name) es de otra instalación ($($s.PathName)). Usa -Suffix para darle otro nombre a este." }
+}
+foreach ($name in $names) {
     $old = Get-Service $name -ErrorAction SilentlyContinue
     if ($old) {
         if ($old.Status -ne 'Stopped') { Stop-Service $name -Force; $old.WaitForStatus('Stopped', '00:00:20') }
@@ -72,13 +78,13 @@ function Install-RemoteSocService([string]$Name, [string]$Command, [string]$Desc
     New-Service -Name $Name -BinaryPathName $Command -DisplayName $Name -Description $Description -StartupType Automatic | Out-Null
     sc.exe config $Name obj= "NT AUTHORITY\LocalService" password= '""' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "No se pudo asignar la cuenta de $Name ($LASTEXITCODE)." }
-    sc.exe failure $Name reset= 86400 actions= restart/5000/restart/30000/restart/60000 | Out-Null   # si se cae, Windows lo levanta
+    sc.exe failure $Name reset= 86400 actions= restart/5000/restart/5000/restart/5000 | Out-Null   # si se cae, Windows lo levanta
     Start-Service $Name
     (Get-Service $Name).WaitForStatus('Running', '00:00:30')
     Write-Host "Servicio $Name instalado y en marcha." -ForegroundColor Green
 }
-Install-RemoteSocService "RemoteSocRelay"  "`"$relayExe`" $RelayPort" "RemoteSoc: reenvía el tráfico (cifrado) de las sesiones"
-Install-RemoteSocService "RemoteSocServer" "`"$serverExe`""          "RemoteSoc: registro de equipos y señalización (HTTPS)"
+Install-RemoteSocService "RemoteSocRelay$Suffix"  "`"$relayExe`" $RelayPort" "RemoteSoc: reenvía el tráfico (cifrado) de las sesiones"
+Install-RemoteSocService "RemoteSocServer$Suffix" "`"$serverExe`""          "RemoteSoc: registro de equipos y señalización (HTTPS)"
 
 # --- Cortafuegos ---
 Get-NetFirewallRule -DisplayName "RemoteSoc Relay*", "RemoteSoc API*" -ErrorAction SilentlyContinue | Remove-NetFirewallRule

@@ -124,8 +124,9 @@ public class MainActivity : Activity
             var uri = AndroidX.Core.Content.FileProvider.GetUriForFile(this, $"{PackageName}.fileprovider", file);
             var install = new global::Android.Content.Intent(global::Android.Content.Intent.ActionView);
             install.SetDataAndType(uri, "application/vnd.android.package-archive");
-            install.AddFlags(global::Android.Content.ActivityFlags.GrantReadUriPermission
-                             | global::Android.Content.ActivityFlags.NewTask);
+            // Dentro de nuestra tarea, no en una nueva: con NewTask, Android volvía a sacar la pantalla de una
+            // instalación anterior fallida en vez de abrir esta.
+            install.AddFlags(global::Android.Content.ActivityFlags.GrantReadUriPermission);
             StartActivity(install);
         }
         catch (Exception ex)

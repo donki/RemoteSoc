@@ -26,6 +26,7 @@ public static class NativeCore
         MouseButton = 1,
         Key = 2,
         Wheel = 3,
+        Text = 4,
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -58,6 +59,10 @@ public static class NativeCore
 
     [DllImport(Dll, EntryPoint = "remotesoc_input_inject", CallingConvention = CallingConvention.Cdecl)]
     public static extern void InputInject(ref InputEvent ev);
+
+    /// <summary>1 = lo que tiene el foco admite texto. Puede tardar: nunca desde el hilo de la interfaz.</summary>
+    [DllImport(Dll, EntryPoint = "remotesoc_text_focus", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int TextFocus();
 
     // Con el reloj normal de Windows (15,6 ms) una espera de 20 ms dura 31 y la imagen se queda en 21 fps.
     [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")] public static extern uint BeginPreciseTimer(uint ms);

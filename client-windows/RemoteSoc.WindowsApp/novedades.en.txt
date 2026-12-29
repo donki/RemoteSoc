@@ -1,10 +1,12 @@
-# 2026.12.29.5
+# 2026.12.29.9
 Tunnels: reach other computers on the remote network (an internal website, a remote desktop, a file server) without a VPN.
 They must be allowed in the Settings of the computer you go through; they are off by default.
 The server can also share its network, even if nobody is signed in there.
 Receiving a file whose name was already in use no longer ends the session.
 Save your settings to your own Google Drive or OneDrive, encrypted with a passphrase only you know, and restore them on another computer.
 The manager opens as the manager again: on some computers it opened as the remote.
+On the phone, tapping a text box on the remote computer brings up the keyboard; there is also a button for it.
+In the notification area, the program is called RemoteSoc Connection.
 # 2026.12.29.2
 The program is called RemoteSoc everywhere.
 New look, light or dark following Windows, with icons and cards like the other sOCratic programs.

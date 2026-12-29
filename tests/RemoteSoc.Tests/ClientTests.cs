@@ -89,6 +89,23 @@ public sealed class ApiClientTests
     }
 
     [Fact]
+    public async Task Si_el_servidor_se_reinicia_se_vuelve_a_entrar_una_sola_vez()
+    {
+        int logins = 0; bool accepts = true;
+        static HttpResponseMessage Json(string s) => new(HttpStatusCode.OK) { Content = new StringContent(s, System.Text.Encoding.UTF8, "application/json") };
+        var http = StubHandler.Client(r => r.RequestUri!.AbsolutePath == "/api/login" ? Json($"{{\"apiToken\":\"t{++logins}\"}}")
+            : accepts && r.Headers.Authorization?.Parameter == "t2" ? Json("[]") : new HttpResponseMessage(HttpStatusCode.Unauthorized), out _);
+        var api = new RemoteSocApiClient(http);
+        await Assert.ThrowsAsync<HttpRequestException>(() => api.ListDevicesAsync());   // sin haber entrado no hay con qué
+        await api.LoginAsync("u", "p");
+        Assert.Empty(await api.ListDevicesAsync());
+        Assert.Equal(2, logins);
+        accepts = false;
+        await Assert.ThrowsAsync<HttpRequestException>(() => api.ListDevicesAsync());
+        Assert.Equal(3, logins);
+    }
+
+    [Fact]
     public async Task Server_errors_surface_as_exceptions_and_empty_lists_as_empty()
     {
         var http = StubHandler.Client(r => r.RequestUri!.AbsolutePath switch

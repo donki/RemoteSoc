@@ -238,6 +238,29 @@ public sealed class SessionHost
         return jpeg;
     }
 
+    private int _clicks;
+
+    // Tras un clic se le dice al controlador si ha caído en una casilla de texto: el móvil saca el teclado.
+    // Se mira dos veces porque algunos programas tardan en mover el foco.
+    private async Task ReportTextFocusAsync(SessionChannel channel, CancellationToken ct)
+    {
+        int click = Interlocked.Increment(ref _clicks);
+        try
+        {
+            bool editable = false;
+            foreach (int wait in (int[])[200, 400])
+            {
+                await Task.Delay(wait, ct);
+                if (click != Volatile.Read(ref _clicks)) return;   // ha habido otro clic: contesta ese
+                editable = await Task.Run(NativeCore.TextFocus, ct) == 1;
+                if (editable) break;
+            }
+            if (click == Volatile.Read(ref _clicks)) await channel.SendTextFocusAsync(editable, ct);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException) { }
+        catch (Exception ex) { FileLog.Warn("No se pudo saber si el clic cayó en una casilla de texto", ex); }
+    }
+
     private async Task ReceiveLoopAsync(SessionChannel channel, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -255,6 +278,7 @@ public sealed class SessionHost
                         Kind = m.Kind, X = m.X, Y = m.Y, Code = m.Code, Down = m.Down, Wheel = m.Wheel,
                     };
                     NativeCore.InputInject(ref ev);
+                    if (m is { Kind: (int)NativeCore.InputKind.MouseButton, Code: 0, Down: 0 }) _ = ReportTextFocusAsync(channel, ct);
                     break;
 
                 case SessionMessageType.ClipboardText:

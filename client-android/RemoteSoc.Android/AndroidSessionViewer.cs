@@ -29,6 +29,8 @@ public sealed class AndroidSessionViewer
     public event Action<int, int>? ConfigReceived;
     /// <summary>Pantallas disponibles en el agente: (count, currentIndex).</summary>
     public event Action<int, int>? MonitorInfoReceived;
+    /// <summary>Tras un clic: si ha caído en una casilla en la que se puede escribir.</summary>
+    public event Action<bool>? TextFocusChanged;
     /// <summary>Ruta de un fichero recibido del equipo remoto.</summary>
     public event Action<string>? FileReceived;
 
@@ -131,6 +133,10 @@ public sealed class AndroidSessionViewer
                 case SessionMessageType.MonitorInfo:
                     var mi = SessionChannel.ParseMonitorInfo(payload);
                     MonitorInfoReceived?.Invoke(mi.Count, mi.Current);
+                    break;
+
+                case SessionMessageType.TextFocus:
+                    TextFocusChanged?.Invoke(SessionChannel.ParseTextFocus(payload));
                     break;
 
                 case SessionMessageType.FileOffer:

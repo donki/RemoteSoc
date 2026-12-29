@@ -42,6 +42,9 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- El nombre que enseña Windows en la zona de iconos y en el Administrador de tareas. -->
+    <AssemblyTitle>RemoteSoc Connection</AssemblyTitle>
+    <Product>RemoteSoc</Product>
     <ApplicationIcon>remotesoc.ico</ApplicationIcon>
   </PropertyGroup>
 

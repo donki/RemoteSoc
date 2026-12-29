@@ -81,6 +81,7 @@ typedef enum RemoteSocInputKind {
     REMOTESOC_INPUT_MOUSE_BUTTON = 1, // code: 0=izq 1=der 2=medio ; down: 1=pulsar 0=soltar
     REMOTESOC_INPUT_KEY          = 2, // code: virtual-key ; down: 1=pulsar 0=soltar
     REMOTESOC_INPUT_WHEEL        = 3, // wheel: delta (múltiplos de 120)
+    REMOTESOC_INPUT_TEXT         = 4, // code: unidad UTF-16 ; se pulsa y se suelta
 } RemoteSocInputKind;
 
 typedef struct RemoteSocInputEvent {
@@ -94,6 +95,9 @@ typedef struct RemoteSocInputEvent {
 
 // Inyecta un evento de entrada en la sesión local (vía SendInput).
 REMOTESOC_API void remotesoc_input_inject(const RemoteSocInputEvent* ev);
+
+// 1 = lo que tiene el foco admite texto, 0 = no. Puede tardar: no llamar desde el hilo de la interfaz.
+REMOTESOC_API int32_t remotesoc_text_focus(void);
 
 // --- Códec de vídeo ---
 //

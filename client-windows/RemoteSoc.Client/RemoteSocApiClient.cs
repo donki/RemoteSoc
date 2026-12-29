@@ -14,6 +14,7 @@ public sealed class RemoteSocApiClient(HttpClient http)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private string? _apiToken;
+    private (string User, string Password)? _login;
 
     /// <summary>Alta/refresco del dispositivo (lado agente). Declara su grupo y tipo de cliente.</summary>
     public async Task RegisterAsync(string deviceId, string alias, string connectionPassword,
@@ -39,30 +40,43 @@ public sealed class RemoteSocApiClient(HttpClient http)
         resp.EnsureSuccessStatusCode();
         _apiToken = (await resp.Content.ReadFromJsonAsync<LoginResponse>(Json, ct))!.ApiToken;
         http.DefaultRequestHeaders.Authorization = new("Bearer", _apiToken);
+        _login = (user, password);
+    }
+
+    // La entrada caduca si no se usa o si el servidor se reinicia (al actualizarse): se vuelve a entrar una vez.
+    private async Task<HttpResponseMessage> AuthorizedAsync(Func<Task<HttpResponseMessage>> request, CancellationToken ct)
+    {
+        var resp = await request();
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && _login is var (user, password))
+        {
+            resp.Dispose();
+            await LoginAsync(user, password, ct);
+            resp = await request();
+        }
+        resp.EnsureSuccessStatusCode();
+        return resp;
     }
 
     /// <summary>Lista de dispositivos online (requiere login previo).</summary>
     public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default)
     {
-        var list = await http.GetFromJsonAsync<List<DeviceInfo>>("/api/devices", Json, ct);
-        return list ?? [];
+        var resp = await AuthorizedAsync(() => http.GetAsync("/api/devices", ct), ct);
+        return await resp.Content.ReadFromJsonAsync<List<DeviceInfo>>(Json, ct) ?? [];
     }
 
     /// <summary>Reasigna el grupo de un dispositivo (lado gestor). Requiere login. Grupo vacío = sin grupo.</summary>
     public async Task AssignGroupAsync(string deviceId, string group, CancellationToken ct = default)
     {
-        var resp = await http.PostAsJsonAsync($"/api/devices/{deviceId}/group",
-            new AssignGroupRequest(deviceId, group), Json, ct);
-        resp.EnsureSuccessStatusCode();
+        await AuthorizedAsync(() => http.PostAsJsonAsync($"/api/devices/{deviceId}/group",
+            new AssignGroupRequest(deviceId, group), Json, ct), ct);
     }
 
     /// <summary>Abre sesión contra un dispositivo destino (lado controlador). Requiere login.</summary>
     public async Task<SessionTicket> CreateSessionAsync(string fromDeviceId, string toDeviceId,
         string connectionPassword, CancellationToken ct = default, string mode = SessionMode.Control)
     {
-        var resp = await http.PostAsJsonAsync("/api/sessions",
-            new CreateSessionRequest(fromDeviceId, toDeviceId, connectionPassword, mode), Json, ct);
-        resp.EnsureSuccessStatusCode();
+        var resp = await AuthorizedAsync(() => http.PostAsJsonAsync("/api/sessions",
+            new CreateSessionRequest(fromDeviceId, toDeviceId, connectionPassword, mode), Json, ct), ct);
         return WithRelayHost((await resp.Content.ReadFromJsonAsync<SessionTicket>(Json, ct))!, resp);
     }
 

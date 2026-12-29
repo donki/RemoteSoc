@@ -266,6 +266,18 @@ extern "C" REMOTESOC_API void remotesoc_input_inject(const RemoteSocInputEvent* 
         }
         break;
 
+    case REMOTESOC_INPUT_TEXT: { // un carácter tal cual, sea cual sea la distribución del teclado
+        INPUT pair[2] = {};
+        for (INPUT& i : pair) {
+            i.type = INPUT_KEYBOARD;
+            i.ki.wScan = (WORD)ev->code;
+            i.ki.dwFlags = KEYEVENTF_UNICODE;
+        }
+        pair[1].ki.dwFlags |= KEYEVENTF_KEYUP;
+        SendInput(2, pair, sizeof(INPUT));
+        return;
+    }
+
     default:
         return;
     }

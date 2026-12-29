@@ -219,7 +219,7 @@ public sealed class RemoteForm : ChromeForm
         _tray = new NotifyIcon
         {
             Icon = Icon ?? System.Drawing.SystemIcons.Application,
-            Text = $"RemoteSoc remoto — {_cfg.Alias}",
+            Text = "RemoteSoc Connection" + L.T(" (remoto)"),
             Visible = true,
             ContextMenuStrip = menu,
         };
@@ -252,7 +252,7 @@ public sealed class RemoteForm : ChromeForm
         {
             e.Cancel = true;
             HideToTray();
-            _tray.ShowBalloonTip(1500, "RemoteSoc", L.T("Sigue activo en la bandeja del sistema."), ToolTipIcon.Info);
+            _tray.ShowBalloonTip(1500, "RemoteSoc Connection", L.T("Sigue activo en la bandeja del sistema."), ToolTipIcon.Info);
             return;
         }
         _cts.Cancel();

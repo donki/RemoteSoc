@@ -49,6 +49,8 @@ public enum SessionMessageType : byte
     TunnelData = 21,   // [4 id][bytes]; sin bytes, no hay más en ese sentido
     TunnelCredit = 22, // [4 id][4 bytes que ya se han entregado]
     TunnelClose = 23,  // [4 id]
+
+    TextFocus = 24,    // agente -> controlador, tras un clic: [1 lo que tiene el foco admite texto]
 }
 
 public readonly record struct VideoConfig(int Width, int Height);
@@ -241,6 +243,13 @@ public sealed class SessionChannel(Stream stream)
 
     public static (int Quality, bool Grayscale) ParseSetQuality(byte[] p) =>
         (BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(0)), p.Length > 4 && p[4] != 0);
+
+    // --- Teclado del móvil ---
+
+    public ValueTask SendTextFocusAsync(bool editable, CancellationToken ct = default) =>
+        SendAsync(SessionMessageType.TextFocus, [editable ? (byte)1 : (byte)0], ct);
+
+    public static bool ParseTextFocus(byte[] p) => p.Length > 0 && p[0] == 1;
 
     // --- Túneles ---
 

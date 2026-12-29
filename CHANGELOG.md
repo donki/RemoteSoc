@@ -5,7 +5,7 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
-## 2026.12.29.5 — Túneles, configuración en la nube y versiones firmadas
+## 2026.12.29.9 — Teclado en Android, túneles, configuración en la nube y versiones firmadas
 
 ### Añadido
 - **Túneles** al estilo de SSH: un puerto de este equipo sale por otro equipo (o por el servidor) y llega a cualquier
@@ -16,10 +16,27 @@ automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 - **Publicación firmada**: `publish-update.ps1` sube la versión al servidor en marcha; clientes y servidor se
   actualizan solos y el servidor rechaza lo que no lleve la firma.
 
+- **Teclado en Android**: sale solo al tocar una casilla de texto del equipo remoto y se esconde al salir de ella;
+  también con su botón. El texto viaja en Unicode, sin depender de la distribución de teclado. Pide que el equipo
+  controlado tenga también esta versión.
+
+### Cambiado
+- Android: tocar hace clic donde se toca, no donde estaba el puntero; con la pulsación larga se hace clic en el puntero.
+- En la zona de iconos de Windows, el cliente se llama «RemoteSoc Connection».
+- Icono nuevo, índigo como el resto de las aplicaciones y nítido en pequeño (`tools/generar-icono.py`).
+- `install-service.ps1` admite `-Suffix` para convivir con otros servicios del mismo nombre, y no pisa los ajenos.
+
 ### Corregido
+- Android: el doble toque mandaba tres clics.
+- Tras reiniciarse el servidor, Android decía que no aceptaba las claves; ahora vuelve a entrar solo.
 - El gestor se abría como remoto (2026.12.29.2 a .4) por cómo reconocía el nombre del ejecutable.
 - Recibir un archivo con un nombre en uso cortaba la sesión.
+- Al actualizar varias veces en un día, el servidor tardaba hasta un minuto en volver; ahora, 5 segundos siempre.
+- Android: si una instalación había fallado, la siguiente enseñaba otra vez aquel error en vez de abrirse.
 - El APK se firma con la clave común; el que estaba instalado llevaba la de depuración y hay que desinstalarlo una vez.
+
+### Pendiente
+- Android: Play Protect bloquea la actualización descargada del servidor propio («es posible que sea dañina»).
 
 ### Pruebas
 - 237 pruebas.

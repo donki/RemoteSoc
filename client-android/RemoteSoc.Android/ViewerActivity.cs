@@ -11,12 +11,13 @@ namespace RemoteSoc.Android;
 
 /// <summary>
 /// Visor/control de una sesión remota en Android, pensado para uso táctil cómodo:
-/// cursor visible (arrastrar para mover, tocar para clic, doble toque = doble clic),
+/// cursor visible (arrastrar para mover, tocar para clic donde se toca, doble toque = doble clic),
+/// teclado que sale solo al tocar una casilla de texto (o con su botón),
 /// zoom con dos dedos (pinch) y paneo a dos dedos, más una barra con clic derecho, rueda y
 /// reset de zoom. Distingue cierre local ("se cerró aquí") de cierre remoto
 /// ("la sesión se canceló").
 /// </summary>
-[Activity(Label = "RemoteSoc", Exported = false,
+[Activity(Label = "RemoteSoc", Exported = false, WindowSoftInputMode = SoftInput.AdjustResize,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize
         | ConfigChanges.ScreenLayout | ConfigChanges.KeyboardHidden | ConfigChanges.SmallestScreenSize)]
 public class ViewerActivity : Activity
@@ -75,10 +76,11 @@ public class ViewerActivity : Activity
         _monitorBtn = AndroidTheme.IconButton(this, Resource.Drawable.ic_monitor, S.T("Elegir pantalla", "Choose screen"), Color.White);
         _monitorBtn.Visibility = ViewStates.Gone;
         Add(_monitorBtn, ShowMonitorPicker);
+        Add(AndroidTheme.IconButton(this, Resource.Drawable.ic_keyboard, S.T("Teclado", "Keyboard"), Color.White), ToggleKeyboard);
         Add(AndroidTheme.IconButton(this, Resource.Drawable.ic_quality, S.T("Calidad de la imagen", "Image quality"), Color.White), ShowQualityPicker);
         Add(AndroidTheme.IconButton(this, Resource.Drawable.ic_send, S.T("Enviar archivo", "Send file"), Color.White), PickFile);
         root.AddView(bar);
-        AndroidTheme.FitSystemBars(root, bar);
+        AndroidTheme.FitSystemBars(root, bar, keyboard: true);
 
         // Área de control: RemoteView a pantalla completa, todo por gestos.
         _remote = new RemoteView(this)
@@ -88,6 +90,7 @@ public class ViewerActivity : Activity
         _remote.Move += (nx, ny) => Send(new InputMessage(0, nx, ny, 0, 0, 0));
         _remote.ButtonEvent += (code, down) => Send(new InputMessage(1, 0, 0, code, down ? 1 : 0, 0));
         _remote.Wheel += d => Send(new InputMessage(3, 0, 0, 0, 0, d));
+        _remote.Typed += Send;
         root.AddView(_remote);
 
         SetContentView(root);
@@ -103,6 +106,8 @@ public class ViewerActivity : Activity
             _monitorBtn.Visibility = _monitorCount > 1 ? ViewStates.Visible : ViewStates.Gone;
         });
 
+        _viewer.TextFocusChanged += editable => RunOnUiThread(() => OnTextFocus(editable));
+
         _viewer.FrameReady += _remote.SetFrame;
         _viewer.PatchReady += _remote.SetPatch;
         _viewer.FrameCompleted += () =>
@@ -113,7 +118,7 @@ public class ViewerActivity : Activity
             RunOnUiThread(() =>
             {
                 SetState(S.T("Conectado", "Connected"), AndroidTheme.HeaderGood);
-                Toast.MakeText(this, S.T("Toca: clic. Mantén: arrastrar. Dos dedos: clic derecho o rueda. Pellizca: zoom.", "Tap: click. Hold: drag. Two fingers: right click or scroll. Pinch: zoom."), ToastLength.Long)?.Show();
+                Toast.MakeText(this, S.T("Toca: clic. Mantén: arrastrar desde el puntero. Dos dedos: clic derecho o rueda. Pellizca: zoom.", "Tap: click. Hold: drag from the pointer. Two fingers: right click or scroll. Pinch: zoom."), ToastLength.Long)?.Show();
             });
         };
 
@@ -135,6 +140,28 @@ public class ViewerActivity : Activity
         int ms = _viewer.LatencyMs;
         if (!_connected || _ended || ms < 0) return;
         SetState($"{ms} ms · {kbps:F0} KB/s · {fps} fps", ms < 150 ? AndroidTheme.HeaderGood : ms < 400 ? AndroidTheme.HeaderWarning : AndroidTheme.HeaderBad);
+    }
+
+    // El teclado que salió solo se esconde solo; el que se sacó con el botón, no.
+    private bool _keyboardWanted, _keyboardAuto;
+
+    private bool KeyboardVisible => OperatingSystem.IsAndroidVersionAtLeast(30)
+        ? _remote.RootWindowInsets?.IsVisible(WindowInsets.Type.Ime()) ?? false
+        : _keyboardWanted;
+
+    private void ToggleKeyboard() => SetKeyboard(!KeyboardVisible, auto: false);
+
+    private void OnTextFocus(bool editable)
+    {
+        if (_ended || _closing) return;
+        if (editable) { if (!KeyboardVisible) SetKeyboard(true, auto: true); }
+        else if (_keyboardAuto) SetKeyboard(false, auto: false);
+    }
+
+    private void SetKeyboard(bool show, bool auto)
+    {
+        (_keyboardWanted, _keyboardAuto) = (show, show && auto);
+        if (show) _remote.ShowKeyboard(); else _remote.HideKeyboard();
     }
 
     private void SetState(string text, Color color) { _state.Text = text; _state.SetTextColor(color); }
