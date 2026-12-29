@@ -1,4 +1,4 @@
-# Despliega RemoteSoc (RemoteSocServer + RemoteSocRelay) en una VM Windows de Oracle Cloud (OCI) desde la
+﻿# Despliega RemoteSoc (RemoteSocServer + RemoteSocRelay) en una VM Windows de Oracle Cloud (OCI) desde la
 # máquina de desarrollo, usando PowerShell Remoting (WinRM).
 #
 # Hace tres cosas:
@@ -27,9 +27,7 @@ param(
     [int]$RelayPort = 21117,
     [int]$ApiPort   = 21114,
     [string]$RemoteDir = "C:\RemoteSoc",                   # destino en la VM
-    [string]$RelayHost,                               # IP/DNS PÚBLICO del relay que se anuncia a los
-                                                      # clientes (por defecto = VmHost). Debe ser
-                                                      # alcanzable desde otras redes, no una IP de LAN.
+    [string]$RelayHost = "",                          # IP/DNS del relay si NO es la del API (vacío = la misma)
     [switch]$UseSSL,                                  # WinRM por HTTPS (5986) en vez de HTTP (5985)
     [int]$WinRmPort,                                  # fuerza puerto WinRM (por defecto 5985/5986)
     [string]$Configuration = "Release",
@@ -41,10 +39,6 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repo  = Split-Path -Parent $PSScriptRoot
-
-# El relay corre en la misma VM, así que por defecto se anuncia con la dirección de la VM
-# (pública). Si es una IP de LAN, los equipos de OTRA red no podrán conectarse al relay.
-if (-not $RelayHost) { $RelayHost = $VmHost }
 
 # --------------------------------------------------------------------------------------------
 # 1) Build solo-servidor (salvo -SkipBuild).
@@ -72,13 +66,13 @@ if ($SkipBuild) {
     Copy-Item (Join-Path $PSScriptRoot "install-service.ps1")     $staging -Force
 
     # Artefactos de autoactualización (si hay cliente/APK de un build-dist previo).
-    $cliDir = Join-Path $repo "build\client"
+    $cliExe = Join-Path $repo "build\client-gestor\RemoteSocGestor.exe"
     $apkPath = Join-Path $repo "build\android\RemoteSoc.apk"
-    if (Test-Path $cliDir) {
+    if (Test-Path $cliExe) {
         & (Join-Path $PSScriptRoot "pack-updates.ps1") `
-            -ServerBase (Join-Path $staging "RemoteSocServer") -ClientDir $cliDir -ApkPath $apkPath
+            -ServerBase (Join-Path $staging "RemoteSocServer") -ClientExe $cliExe -ApkPath $apkPath
     } else {
-        Write-Warning "Sin build\client: el servidor irá SIN artefactos de autoactualización. Ejecuta build-dist.ps1 antes para incluirlos."
+        Write-Warning "Sin build\client-gestor: el servidor irá SIN artefactos de autoactualización. Ejecuta build-dist.ps1 antes para incluirlos."
     }
 }
 
@@ -124,18 +118,20 @@ try {
                 if (Get-Service $svc -ErrorAction SilentlyContinue) { sc.exe stop $svc | Out-Null }
             }
             Start-Sleep -Seconds 1
-            Remove-Item (Join-Path $dir '*') -Recurse -Force -ErrorAction SilentlyContinue
+            # Se conservan claves y certificado de la instalación anterior (los clientes los llevan puestos).
+            Get-ChildItem $dir -Recurse -File | Where-Object { $_.Name -notin 'remotesoc-server-config.json', 'remotesoc-server.pfx' } | Remove-Item -Force -ErrorAction SilentlyContinue
         } else {
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
         }
     } -ArgumentList $RemoteDir
 
     Write-Host "== Copiando build a la VM ==" -ForegroundColor Cyan
+    $keep = Invoke-Command -Session $session -ScriptBlock { param($d) $f = Join-Path $d 'RemoteSocServer\remotesoc-server-config.json'; if (Test-Path $f) { [IO.File]::ReadAllText($f) } } -ArgumentList $RemoteDir
     Copy-Item -Path (Join-Path $staging '*') -Destination $RemoteDir -ToSession $session -Recurse -Force
+    if ($keep) { Invoke-Command -Session $session -ScriptBlock { param($d, $t) [IO.File]::WriteAllText((Join-Path $d 'RemoteSocServer\remotesoc-server-config.json'), $t) } -ArgumentList $RemoteDir, $keep }
 
-    # Fija en remotesoc-server-config.json el host PÚBLICO del relay y los puertos. Es lo que evita el
-    # "conexión denegada" desde otras redes: el servidor debe anunciar una dirección alcanzable.
-    Write-Host "== Configurando relay público $RelayHost`:$RelayPort en remotesoc-server-config.json ==" -ForegroundColor Cyan
+    # Fija en remotesoc-server-config.json los puertos y, si se indicó, la dirección del relay.
+    Write-Host "== Configurando relay $RelayPort en remotesoc-server-config.json ==" -ForegroundColor Cyan
     Invoke-Command -Session $session -ScriptBlock {
         param($dir, $relayHost, $relayPort, $apiPort)
         $cfgPath = Join-Path $dir 'RemoteSocServer\remotesoc-server-config.json'
@@ -144,7 +140,7 @@ try {
         $j.Relay.Host = $relayHost
         $j.Relay.Port = $relayPort
         $j.Server.ApiPort = $apiPort
-        ($j | ConvertTo-Json -Depth 10) | Set-Content $cfgPath -Encoding UTF8
+        ($j | ConvertTo-Json -Depth 10) | ForEach-Object { [IO.File]::WriteAllText($cfgPath, $_) }
         Write-Host "  Relay.Host=$relayHost Relay.Port=$relayPort Server.ApiPort=$apiPort"
     } -ArgumentList $RemoteDir, $RelayHost, $RelayPort, $ApiPort
 
@@ -177,7 +173,7 @@ finally {
 
 Write-Host "`n== Despliegue completado ==" -ForegroundColor Green
 Write-Host "  VM:    $VmHost" -ForegroundColor Green
-Write-Host "  API:   http://$VmHost`:$ApiPort   (TCP $ApiPort)" -ForegroundColor Green
+Write-Host "  API:   https://$VmHost`:$ApiPort   (TCP $ApiPort)" -ForegroundColor Green
 Write-Host "  Relay: $VmHost`:$RelayPort         (TCP $RelayPort)" -ForegroundColor Green
 Write-Host "  Recuerda abrir $ApiPort y $RelayPort en la Security List / NSG de OCI (ingress)." -ForegroundColor Yellow
 Write-Host "  Edita $RemoteDir\RemoteSocServer\remotesoc-server-config.json en la VM y reinicia servicios si cambias IPs/credenciales." -ForegroundColor Yellow

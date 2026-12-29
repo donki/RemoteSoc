@@ -9,13 +9,18 @@
 //
 // Uso:  RemoteSocRelay.exe [puerto]      (por defecto 21117)
 //
+// Lo mismo a mano que como servicio de Windows ("RemoteSocRelay"): si lo lanza el Administrador de
+// servicios, le contesta; si no, corre en la consola.
+//
 // Compilar (desde un entorno con vcvars64 cargado):
 //   cl /EHsc /O2 /std:c++17 relay.cpp ws2_32.lib /Fe:RemoteSocRelay.exe
 
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -27,6 +32,7 @@
 #include <thread>
 
 #pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "advapi32.lib")
 
 namespace {
 
@@ -261,13 +267,24 @@ std::filesystem::path exeLogDir() {
     return exe.parent_path() / "logs";
 }
 
-int main(int argc, char** argv) {
-    int port = (argc > 1) ? atoi(argv[1]) : kDefaultPort;
+// Los logs de sesiones de hace más de siete días se borran al arrancar.
+void purgeOldLogs() {
+    std::error_code ec;
+    auto limit = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 7);
+    for (const auto& f : std::filesystem::directory_iterator(g_logDir, ec)) {
+        std::error_code fec;
+        if (f.path().filename().string().rfind("par_", 0) == 0 && f.last_write_time(fec) < limit && !fec)
+            std::filesystem::remove(f.path(), fec);
+    }
+}
+
+int run(int port, void (*onListening)()) {
 
     // Logging: carpeta logs\ junto al exe y log general rotativo.
     std::error_code ec;
     g_logDir = exeLogDir();
     std::filesystem::create_directories(g_logDir, ec);
+    purgeOldLogs();
     g_log = std::make_unique<RollingLog>((g_logDir / "RemoteSocRelay.log").string(), kMaxLogBytes, kMaxLogFiles);
     logMain("=== RemoteSocRelay arrancando, puerto " + std::to_string(port) + " ===");
 
@@ -304,6 +321,7 @@ int main(int argc, char** argv) {
     fprintf(stderr, "RemoteSocRelay escuchando en TCP %d\n", port);
     fflush(stderr);
     logMain("escuchando en TCP " + std::to_string(port));
+    if (onListening) onListening();
 
     for (;;) {
         SOCKET client = accept(listenSock, nullptr, nullptr);
@@ -312,4 +330,44 @@ int main(int argc, char** argv) {
         ++g_handshaking;
         std::thread(handleConnection, client).detach();
     }
+}
+
+// --- Servicio de Windows ---
+
+namespace {
+wchar_t g_serviceName[] = L"RemoteSocRelay";
+int g_port = kDefaultPort;
+SERVICE_STATUS_HANDLE g_statusHandle = nullptr;
+
+void report(DWORD state, DWORD exitCode = NO_ERROR) {
+    SERVICE_STATUS s{};
+    s.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    s.dwCurrentState = state;
+    s.dwControlsAccepted = state == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN : 0;
+    s.dwWin32ExitCode = exitCode;
+    s.dwWaitHint = state == SERVICE_START_PENDING ? 10000 : 0;
+    SetServiceStatus(g_statusHandle, &s);
+}
+
+// Al parar no hay nada que guardar: se avisa a Windows y se termina el proceso.
+void WINAPI onControl(DWORD control) {
+    if (control != SERVICE_CONTROL_STOP && control != SERVICE_CONTROL_SHUTDOWN) return;
+    logMain("servicio detenido por Windows");
+    report(SERVICE_STOPPED);
+    ExitProcess(0);
+}
+
+void WINAPI serviceMain(DWORD, LPWSTR*) {
+    g_statusHandle = RegisterServiceCtrlHandlerW(g_serviceName, onControl);
+    report(SERVICE_START_PENDING);
+    run(g_port, [] { report(SERVICE_RUNNING); });
+    report(SERVICE_STOPPED, ERROR_SERVICE_SPECIFIC_ERROR);   // run solo vuelve si no pudo escuchar
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc > 1) g_port = atoi(argv[1]);
+    SERVICE_TABLE_ENTRYW table[] = {{g_serviceName, serviceMain}, {nullptr, nullptr}};
+    if (StartServiceCtrlDispatcherW(table)) return 0;
+    return run(g_port, nullptr);   // no lo ha lanzado Windows como servicio
 }

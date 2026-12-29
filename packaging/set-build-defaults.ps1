@@ -1,51 +1,26 @@
-# Rellena credenciales por defecto en la config DISTRIBUIDA (build\), para que el paquete
-# funcione recién instalado en una LAN. El repositorio mantiene la config con credenciales
-# VACÍAS (sin secretos publicados); estos valores solo se escriben en los artefactos de salida.
+﻿# Prepara la configuración del cliente que va en cada paquete.
 #
-# La autoactualización preserva remotesoc-client-conf.json del usuario, así que estos defaults solo
-# afectan a instalaciones nuevas, nunca pisan credenciales ya configuradas.
+# Sin -PrivateConfig el paquete sale SIN claves ni servidor: es el que se puede publicar. Con -PrivateConfig (un
+# JSON privado, FUERA del repositorio) sale listo para usar con un servidor concreto:
+#   { "Server": "https://10.0.0.5:21114;https://203.0.113.7:21114", "AccessKey": "...",
+#     "ServerCertSha256": "...", "ApiUser": "...", "ApiPassword": "...", "ConnectionPassword": "..." }
+# Ese paquete es privado: no se sube a ningún sitio.
 [CmdletBinding()]
 param(
-    [string]$ServerBase,                           # carpeta del RemoteSocServer publicado (opcional)
-    [string]$ClientDir,                            # carpeta del cliente Windows publicado (opcional)
-    [string]$Role = "",                            # "Manager" | "Remote" para el cliente (opcional)
-    [string]$ApiUser = "admin",
-    [string]$ApiPassword = "",
-    [string]$ConnectionPassword = "CAMBIAR"
+    [Parameter(Mandatory)] [string]$ClientDir,
+    [Parameter(Mandatory)] [ValidateSet("Manager", "Remote")] [string]$Role,
+    [string]$PrivateConfig
 )
-
 $ErrorActionPreference = "Stop"
 
-function Set-Prop($obj, $name, $value) {
-    $obj | Add-Member -NotePropertyName $name -NotePropertyValue $value -Force
+$path = Join-Path $ClientDir "remotesoc-client-conf.json"
+$cfg = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+$cfg.Role = $Role
+if ($PrivateConfig) {
+    $private = [IO.File]::ReadAllText((Resolve-Path $PrivateConfig)) | ConvertFrom-Json
+    foreach ($p in $private.PSObject.Properties) { $cfg | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force }
+    # El remoto no lista equipos: no lleva las credenciales de gestión.
+    if ($Role -eq "Remote") { $cfg.ApiUser = ""; $cfg.ApiPassword = "" }
 }
-
-if ($ServerBase) {
-    $srvCfg = Join-Path $ServerBase "remotesoc-server-config.json"
-    if (Test-Path $srvCfg) {
-        $j = Get-Content $srvCfg -Raw | ConvertFrom-Json
-        $j.Api.User = $ApiUser
-        $j.Api.Password = $ApiPassword
-        ($j | ConvertTo-Json -Depth 10) | Set-Content $srvCfg -Encoding UTF8
-    }
-}
-
-if ($ClientDir) {
-    $cliCfg = Join-Path $ClientDir "remotesoc-client-conf.json"
-    if (Test-Path $cliCfg) {
-        $j = Get-Content $cliCfg -Raw | ConvertFrom-Json
-        Set-Prop $j 'ApiUser' $ApiUser
-        Set-Prop $j 'ApiPassword' $ApiPassword
-        Set-Prop $j 'ConnectionPassword' $ConnectionPassword
-        # El rol del cliente: gestor (ve/controla todos) o remoto (solo se deja controlar).
-        # El remoto no necesita credenciales del API (no lista dispositivos): se dejan vacías.
-        if ($Role) {
-            Set-Prop $j 'Role' $Role
-            if ($Role -eq 'Remote') { Set-Prop $j 'ApiUser' ''; Set-Prop $j 'ApiPassword' '' }
-        }
-        ($j | ConvertTo-Json -Depth 10) | Set-Content $cliCfg -Encoding UTF8
-        Write-Host ("  Config cliente '{0}' (rol {1})." -f (Split-Path $ClientDir -Leaf), ($Role ? $Role : 'por defecto')) -ForegroundColor Green
-    }
-}
-
-Write-Host "  Defaults escritos (usuario API '$ApiUser')." -ForegroundColor Green
+[IO.File]::WriteAllText($path, ($cfg | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false))
+Write-Host ("  Config {0} (rol {1}{2})." -f (Split-Path $ClientDir -Leaf), $Role, $(if ($PrivateConfig) { ", PRIVADA" } else { ", sin claves" })) -ForegroundColor Green

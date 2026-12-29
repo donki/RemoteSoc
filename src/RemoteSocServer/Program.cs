@@ -2,6 +2,7 @@ using RemoteSoc.Protocol;
 using RemoteSocServer;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddWindowsService(o => o.ServiceName = "RemoteSocServer"); // solo actúa si lo lanza Windows como servicio
 
 // Configuración por JSON junto al ejecutable (IPs, puertos, usuario/clave del API).
 // Se resuelve desde la carpeta del exe (no del directorio de trabajo) para que funcione

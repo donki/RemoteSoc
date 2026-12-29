@@ -1,4 +1,4 @@
-# Genera el build completo en build\ (servidores + cliente Windows), listo para distribuir.
+﻿# Genera el build completo en build\ (servidores + cliente Windows), listo para distribuir.
 # Todo en ejecutables SINGLE-FILE (un solo .exe autónomo por componente + su JSON de config).
 #   build\server\          -> RemoteSocServer\RemoteSocServer.exe (single-file) + RemoteSocRelay.exe + install-service.ps1
 #   build\client-gestor\   -> RemoteSocGestor.exe (single-file) + remotesoc-client-conf.json (rol Manager)
@@ -8,6 +8,7 @@
 param(
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
+    [string]$PrivateConfig,        # JSON privado con servidor y claves: paquete listo para usar, NO publicable
     [switch]$NoVersionBump   # no incrementar la versión (reusa la actual)
 )
 
@@ -85,9 +86,9 @@ $apk = Get-ChildItem (Join-Path $repo "client-android\RemoteSoc.Android\bin\Debu
        Select-Object -First 1
 if ($apk) { Copy-Item $apk.FullName (Join-Path $andr "RemoteSoc.apk") -Force }
 
-Write-Host "== Datos por defecto en la config distribuida (no en el repo) ==" -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot "set-build-defaults.ps1") -ServerBase (Join-Path $srv "RemoteSocServer") -ClientDir $cliG -Role Manager
-& (Join-Path $PSScriptRoot "set-build-defaults.ps1") -ClientDir $cliR -Role Remote
+Write-Host "== Configuración de los paquetes ==" -ForegroundColor Cyan
+& (Join-Path $PSScriptRoot "set-build-defaults.ps1") -ClientDir $cliG -Role Manager -PrivateConfig $PrivateConfig
+& (Join-Path $PSScriptRoot "set-build-defaults.ps1") -ClientDir $cliR -Role Remote -PrivateConfig $PrivateConfig
 
 Write-Host "== Empaquetando artefactos de autoactualización (updates\) ==" -ForegroundColor Cyan
 # Se colocan dentro del RemoteSocServer publicado para que el servidor los hospede y viajen con él.
