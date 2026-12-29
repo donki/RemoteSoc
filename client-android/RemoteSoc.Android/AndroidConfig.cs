@@ -15,7 +15,9 @@ internal sealed class AndroidConfig
     public string ServerCertSha256 { get; set; } = "";
     public string ApiUser { get; set; } = "";
     public string ApiPassword { get; set; } = "";
-    public string ConnectionPassword { get; set; } = "";
+
+    /// <summary>La contraseña de conexión de cada equipo ya controlado, por identificador.</summary>
+    public Dictionary<string, string> DevicePasswords { get; set; } = [];
 
     /// <summary>Aceptar certificados autofirmados cuando no hay huella puesta.</summary>
     public bool AcceptSelfSignedCerts { get; set; } = true;
@@ -23,16 +25,44 @@ internal sealed class AndroidConfig
     public static AndroidConfig Load(Context c)
     {
         var p = c.GetSharedPreferences(Prefs, FileCreationMode.Private)!;
-        return new AndroidConfig
+        var cfg = new AndroidConfig
         {
             Server = p.GetString("server", "")!,
             AccessKey = p.GetString("key", "")!,
             ServerCertSha256 = p.GetString("cert", "")!,
             ApiUser = p.GetString("user", "")!,
             ApiPassword = p.GetString("pass", "")!,
-            ConnectionPassword = p.GetString("conn", "")!,
+            DevicePasswords = ParsePasswords(p.GetString("passwords", "")),
             AcceptSelfSignedCerts = p.GetBoolean("acceptSelfSigned", true),
         };
+        cfg.ImportFile(c);
+        return cfg;
+    }
+
+    /// <summary>Preparar un dispositivo sin teclear nada: se deja el JSON en la carpeta de la app (por cable
+    /// o adb) y se recoge al abrirla. El servidor solo se toma si aún no hay; las contraseñas de los equipos, siempre.
+    /// El fichero, que lleva claves, se borra.</summary>
+    private void ImportFile(Context c)
+    {
+        if (c.GetExternalFilesDir(null)?.AbsolutePath is not { } dir) return;
+        var path = System.IO.Path.Combine(dir, "remotesoc-config.json");
+        try
+        {
+            if (!File.Exists(path)) return;
+            var text = File.ReadAllText(path);
+            if (Server.Length == 0 && Parse(text) is { } v)
+            {
+                Server = v.GetValueOrDefault("Server", "");
+                AccessKey = v.GetValueOrDefault("AccessKey", "");
+                ServerCertSha256 = v.GetValueOrDefault("ServerCertSha256", "");
+                ApiUser = v.GetValueOrDefault("ApiUser", "");
+                ApiPassword = v.GetValueOrDefault("ApiPassword", "");
+            }
+            foreach (var (id, password) in ParsePasswords(text)) DevicePasswords[id] = password;
+            Save(c);
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     public void Save(Context c)
@@ -43,9 +73,22 @@ internal sealed class AndroidConfig
         e.PutString("cert", ServerCertSha256);
         e.PutString("user", ApiUser);
         e.PutString("pass", ApiPassword);
-        e.PutString("conn", ConnectionPassword);
+        e.PutString("passwords", JsonSerializer.Serialize(new { DevicePasswords }));
+        e.Remove("conn");   // la que valía para todos, de antes de que cada equipo tuviera la suya
         e.PutBoolean("acceptSelfSigned", AcceptSelfSignedCerts);
         e.Apply();
+    }
+
+    /// <summary>Las contraseñas de equipos («DevicePasswords») que haya en un JSON.</summary>
+    public static Dictionary<string, string> ParsePasswords(string? text)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(text ?? "");
+            return json.RootElement.TryGetProperty("DevicePasswords", out var all)
+                ? all.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "") : [];
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return []; }
     }
 
     /// <summary>Datos de una configuración pegada (el mismo JSON que los paquetes privados de Windows);

@@ -40,6 +40,14 @@ public static class NativeCore
         public int Wheel;
     }
 
+    /// <summary>Captura y entrada siguen al escritorio visible (inicio de sesión, bloqueo…). Solo como sistema.</summary>
+    [DllImport(Dll, EntryPoint = "remotesoc_follow_input_desktop", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void FollowInputDesktop(int enabled);
+
+    /// <summary>Mantiene encendida la pantalla y, con <paramref name="wake"/>, la despierta. Hay que repetirlo.</summary>
+    [DllImport(Dll, EntryPoint = "remotesoc_keep_display_on", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void KeepDisplayOn(int wake);
+
     [DllImport(Dll, EntryPoint = "remotesoc_capture_create", CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr CaptureCreate(int monitorIndex);
 

@@ -29,9 +29,18 @@ public sealed class RemoteForm : ChromeForm
     private bool _reallyExit;
     private bool _hiddenOnce;
 
-    public RemoteForm(ClientConfig cfg)
+    // Como agente del servicio (cuenta del sistema): sin ventana ni menú, solo el icono que avisa.
+    private readonly bool _service;
+
+    /// <summary>Se cierra porque ha puesto una versión nueva.</summary>
+    internal bool Updated { get; private set; }
+
+    public RemoteForm(ClientConfig cfg) : this(cfg, service: false) { }
+
+    internal RemoteForm(ClientConfig cfg, bool service)
     {
         _cfg = cfg;
+        _service = service;
         SetTitle(L.T("RemoteSoc remoto: {0}", _cfg.Alias), "RemoteSoc");
         ClientSize = new Size(460, 440);
         MinimumSize = new Size(420, 420);
@@ -50,13 +59,20 @@ public sealed class RemoteForm : ChromeForm
         FormClosing += OnFormClosing;
     }
 
+    protected override void SetVisibleCore(bool value)
+    {
+        if (!_service) { base.SetVisibleCore(value); return; }
+        if (!IsHandleCreated) { CreateHandle(); _ = StartAsync(); }
+        base.SetVisibleCore(false);
+    }
+
     private void BuildContent()
     {
         var content = new Panel { Dock = DockStyle.Fill, BackColor = Colors.PageBackground, Padding = new Padding(16, 6, 16, 10) };
 
         // Identidad de este equipo: nombre, grupo, ID y si tiene contraseña de conexión.
         var card = new Card { Dock = DockStyle.Top, Height = 176 };
-        card.Controls.Add(Row(L.T("Contraseña de conexión"), _cfg.ConnectionPassword.Length == 0 ? L.T("Sin contraseña") : L.T("Puesta")));
+        card.Controls.Add(Row(L.T("Contraseña de conexión"), L.T("Se ve en Ajustes")));
         card.Controls.Add(Row(L.T("ID de este equipo"), _cfg.DeviceId));
         card.Controls.Add(Row(L.T("Grupo"), string.IsNullOrWhiteSpace(_cfg.Group) ? L.T("Sin grupo") : _cfg.Group));
         card.Controls.Add(new Label { Dock = DockStyle.Top, Height = 32, Text = _cfg.Alias, Font = Theme.Title, ForeColor = Colors.PrimaryText,
@@ -90,7 +106,7 @@ public sealed class RemoteForm : ChromeForm
     private async Task StartAsync()
     {
         FileLog.Info("Remoto iniciando: solo agente (sin lista de dispositivos)");
-        AutoStart.Apply(_cfg.AutoStart);
+        if (!_service) AutoStart.Apply(_cfg.AutoStart);
 
         var http = UiHooks.CreateHttp(_cfg);
         var api = new RemoteSocApiClient(http);
@@ -124,7 +140,10 @@ public sealed class RemoteForm : ChromeForm
             if (!allow) { FileLog.Info($"Control entrante DENEGADO por el usuario ('{ticket.Peer}', sesión {ticket.SessionId})"); relay.Dispose(); return; }
         }
 
-        var host = new SessionHost { SessionKey = ticket.SessionKey };
+        var host = _service
+            ? new SessionHost { SessionKey = ticket.SessionKey, Unattended = true, DownloadDir = Path.Combine(ClientConfig.AppDir, "Recibidos") }
+            : new SessionHost { SessionKey = ticket.SessionKey };
+        if (_service) BeginInvoke(() => _tray.ShowBalloonTip(3000, "RemoteSoc Connection", L.T("«{0}» está controlando este equipo.", ticket.Peer), ToolTipIcon.Info));
         host.ClipboardReceived += t => _clip?.ApplyRemoteText(t);
         host.FileReceived += p => { if (IsHandleCreated) BeginInvoke(() => _hint.Text = L.T("Archivo recibido: {0}", p)); };
         lock (_hosts) _hosts.Add(host);
@@ -178,7 +197,8 @@ public sealed class RemoteForm : ChromeForm
                     if (await upd.DownloadWithRolloutAsync(m, dest, seed, ct: ct))
                     {
                         FileLog.Info($"Instalando actualización v{m.LatestVersion} y reiniciando");
-                        WindowsUpdater.InstallAndRestart(dest);
+                        if (_service) { WindowsUpdater.ReplaceInPlace(dest); Updated = true; }
+                        else WindowsUpdater.InstallAndRestart(dest);
                         if (IsHandleCreated) BeginInvoke(() => { _reallyExit = true; Close(); });
                         return;
                     }
@@ -195,6 +215,15 @@ public sealed class RemoteForm : ChromeForm
 
     private void BuildTray()
     {
+        if (_service)
+        {
+            // Este icono es de un proceso del sistema: avisa de que el equipo se puede controlar, y nada más.
+            AllowTaskbarCreated();
+            _tray = new NotifyIcon { Icon = Icon ?? System.Drawing.SystemIcons.Application, Text = "RemoteSoc Connection" + L.T(" (servicio)"), Visible = true };
+            _confirmMenuItem = new ToolStripMenuItem();
+            return;
+        }
+
         // Menú de la bandeja con el aspecto común de las apps sOC (General 6.14).
         var menu = SocMenu.Create();
         menu.Items.Add(SocMenu.Item(L.T("Abrir RemoteSoc"), SocMenu.GlyphOpen, (_, _) => ShowFromTray()));
@@ -208,6 +237,8 @@ public sealed class RemoteForm : ChromeForm
         autoItem.Checked = _cfg.AutoStart;
         autoItem.Click += (_, _) => { autoItem.Checked = !autoItem.Checked; SetAutoStart(autoItem.Checked); };
         menu.Items.Add(autoItem);
+
+        menu.Items.Add(SocMenu.Item(L.T("Funcionar también sin sesión iniciada"), Glyphs.Remote, (_, _) => AgentServiceSetup.Elevate(AgentServiceSetup.InstallArg)));
 
         menu.Items.Add(SocMenu.Separator());
         menu.Items.Add(SocMenu.Item(L.T("Ajustes"), Glyphs.Settings, (_, _) => OpenSettings()));
@@ -226,6 +257,13 @@ public sealed class RemoteForm : ChromeForm
         // Clic izquierdo = abrir (General 6.14); el derecho saca el menú.
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowFromTray(); };
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessageW(string name);
+    [DllImport("user32.dll")] private static extern bool ChangeWindowMessageFilter(uint message, uint action);
+
+    // El agente arranca antes que el escritorio del usuario: cuando este aparece avisa con un mensaje y el
+    // icono se vuelve a poner. Windows no deja pasar ese mensaje a un proceso del sistema si no se pide.
+    private static void AllowTaskbarCreated() => ChangeWindowMessageFilter(RegisterWindowMessageW("TaskbarCreated"), 1);
 
     private void ShowFromTray()
     {

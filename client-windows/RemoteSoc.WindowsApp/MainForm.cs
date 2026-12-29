@@ -24,7 +24,6 @@ public sealed class MainForm : ChromeForm
     private bool _loggedIn;
     private ClipboardBridge? _clip;
     private readonly TunnelManager _tunnels;
-    private readonly Dictionary<string, string> _tunnelPasswords = [];   // solo en memoria
 
     private static readonly string NoGroup = L.T("Sin grupo");
     // Filas visibles en la lista: cabeceras de grupo intercaladas con dispositivos.
@@ -338,7 +337,7 @@ public sealed class MainForm : ChromeForm
             RelayPortOverride = _cfg.RelayPort,
         };
         agent.SessionAccepted += OnSessionAcceptedAsync;
-        _ = Task.Run(() => agent.RunAsync(_cts.Token));
+        if (!UiHooks.ServiceInstalled()) _ = Task.Run(() => agent.RunAsync(_cts.Token));   // si está el servicio, ya lo ofrece él
 
         _ = Task.Run(() => UpdateLoopAsync(_cts.Token));
 
@@ -579,16 +578,16 @@ public sealed class MainForm : ChromeForm
     /// <summary>Comprueba que se puede abrir la sesión con el equipo; si no, avisa. Pide la contraseña la primera vez.</summary>
     private async Task<bool> StartTunnelsAsync(DeviceInfo d)
     {
-        if (!_tunnelPasswords.ContainsKey(d.DeviceId))
+        if (!_cfg.DevicePasswords.ContainsKey(d.DeviceId))
         {
-            if (InputBox.Show(L.T("Conectar con «{0}»", d.Alias), L.T("Contraseña de conexión"), _cfg.ConnectionPassword) is not { } pwd) return false;
-            _tunnelPasswords[d.DeviceId] = pwd;
+            if (AskPassword(d, "") is not { } pwd) return false;
+            _cfg.DevicePasswords[d.DeviceId] = pwd;
         }
-        try { await _tunnels.EnsureAsync(d.DeviceId, _cts.Token); return true; }
+        try { await _tunnels.EnsureAsync(d.DeviceId, _cts.Token); _cfg.Save(); return true; }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return false; }
         catch (Exception ex)
         {
-            if (ex is HttpRequestException) _tunnelPasswords.Remove(d.DeviceId);
+            if (ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden }) _cfg.DevicePasswords.Remove(d.DeviceId);
             FileLog.Error($"No se pudo abrir la sesión de túneles con '{d.Alias}' ({d.DeviceId})", ex);
             UiHooks.Message(ex switch
             {
@@ -603,7 +602,7 @@ public sealed class MainForm : ChromeForm
     // La llama TunnelManager, también para rehacer una sesión cortada: aquí no se puede preguntar nada.
     private async Task<TunnelLink> ConnectTunnelAsync(string deviceId, CancellationToken ct)
     {
-        var ticket = await _api!.CreateSessionAsync(_cfg.DeviceId, deviceId, _tunnelPasswords.GetValueOrDefault(deviceId, ""), ct, SessionMode.Tunnel);
+        var ticket = await _api!.CreateSessionAsync(_cfg.DeviceId, deviceId, _cfg.DevicePasswords.GetValueOrDefault(deviceId, ""), ct, SessionMode.Tunnel);
         var relay = await RelayConnection.OpenAsync(ticket, ct);
         return await TunnelLink.ConnectAsync(relay.Stream, ticket, _cfg.AcceptSelfSignedCerts, ct);
     }
@@ -614,21 +613,33 @@ public sealed class MainForm : ChromeForm
         var target = SelectedDevice();
         if (target is null) return;
 
-        var pwd = InputBox.Show(L.T("Conectar con «{0}»", target.Alias), L.T("Contraseña de conexión"), _cfg.ConnectionPassword);
-        if (pwd is null) return;
+        // Cada equipo tiene su contraseña: se pide la primera vez y si deja de valer.
+        if (_cfg.DevicePasswords.TryGetValue(target.DeviceId, out var known) && await OpenSessionAsync(target, known, retry: true)) return;
+        if (AskPassword(target, known ?? "") is { } pwd) await OpenSessionAsync(target, pwd, retry: false);
+    }
 
+    private static string? AskPassword(DeviceInfo d, string known) =>
+        InputBox.Show(L.T("Conectar con «{0}»", d.Alias), L.T("Contraseña de conexión"), known);
+
+    /// <summary>false solo si con <paramref name="retry"/> la contraseña recordada ya no vale y hay que volver a pedirla.</summary>
+    private async Task<bool> OpenSessionAsync(DeviceInfo target, string pwd, bool retry)
+    {
         try
         {
             FileLog.Info($"Conectando (RemoteSoc) a '{target.Alias}' ({target.DeviceId})…");
             var ticket = await _api.CreateSessionAsync(_cfg.DeviceId, target.DeviceId, pwd, _cts.Token);
             var relay = await RelayConnection.OpenAsync(ticket, _cts.Token);
+            _cfg.DevicePasswords[target.DeviceId] = pwd;
+            _cfg.Save();
             new ViewerForm(relay, target.Alias, ticket, _cfg.AcceptSelfSignedCerts).Show();
             FileLog.Info($"Sesión {ticket.SessionId} abierta con '{target.Alias}' (relay {ticket.RelayHost}:{ticket.RelayPort})");
         }
+        catch (HttpRequestException ex) when (retry && ex.StatusCode == System.Net.HttpStatusCode.Forbidden) { return false; }
         catch (Exception ex)
         {
             FileLog.Error($"No se pudo conectar a '{target.Alias}' ({target.DeviceId})", ex);
             UiHooks.Message(ConnectError(ex), "RemoteSoc", MessageBoxIcon.Warning);
         }
+        return true;
     }
 }

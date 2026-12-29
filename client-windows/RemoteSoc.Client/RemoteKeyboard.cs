@@ -55,6 +55,17 @@ public sealed class RemoteKeyboard(Action<InputMessage> send)
         if (control) send(new InputMessage(KeyKind, 0, 0, Control, 0, 0));
     }
 
+    /// <summary>Ctrl+Alt+Supr. Windows solo la acepta si el equipo se ofrece como servicio.</summary>
+    public void PressSecureAttention()
+    {
+        const int alt = 0x12;
+        send(new InputMessage(KeyKind, 0, 0, Control, 1, 0));
+        send(new InputMessage(KeyKind, 0, 0, alt, 1, 0));
+        Press(Delete);
+        send(new InputMessage(KeyKind, 0, 0, alt, 0, 0));
+        send(new InputMessage(KeyKind, 0, 0, Control, 0, 0));
+    }
+
     /// <summary>Una tecla suelta del teclado: lo que se estaba componiendo se da por escrito.</summary>
     public void PressKey(int virtualKey, bool control = false)
     {

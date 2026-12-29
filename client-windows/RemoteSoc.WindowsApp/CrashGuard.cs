@@ -11,8 +11,12 @@ internal static class CrashGuard
 {
     private static int _showing;
 
-    public static void Install()
+    private static bool _silent;
+
+    /// <param name="silent">El agente del servicio corre como sistema: apunta el error, pero no enseña ventanas.</param>
+    public static void Install(bool silent = false)
     {
+        _silent = silent;
         // Sin esto, WinForms enseña su diálogo de «excepción no controlada» con la traza en inglés
         // y el botón «Salir». Así pasa por ThreadException y lo decidimos aquí.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -37,6 +41,7 @@ internal static class CrashGuard
 
     private static void ShowNotice()
     {
+        if (_silent) return;
         if (Interlocked.Exchange(ref _showing, 1) == 1) return;
         try
         {

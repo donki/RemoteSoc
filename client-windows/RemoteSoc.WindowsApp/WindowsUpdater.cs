@@ -12,6 +12,36 @@ namespace RemoteSoc.WindowsApp;
 /// </summary>
 internal static class WindowsUpdater
 {
+    /// <summary>Para el servicio: Windows deja cambiar de nombre un programa en marcha, así que el nuevo ocupa su
+    /// sitio y el viejo se borra en el siguiente arranque. Sin guiones ni carpetas donde otro pueda escribir.</summary>
+    public static void ReplaceInPlace(string zipPath)
+    {
+        string exe = UiHooks.ExePath()!, old = exe + ".old", staging = Path.Combine(Path.GetDirectoryName(exe)!, ".update_staging");
+        if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        ZipFile.ExtractToDirectory(zipPath, staging);
+        File.Move(exe, old, overwrite: true);
+        try { File.Move(Path.Combine(staging, "RemoteSocClient.exe"), exe); }
+        catch { File.Move(old, exe); throw; }
+        Directory.Delete(staging, recursive: true);
+        File.Delete(zipPath);
+    }
+
+    /// <summary>Restos de la versión anterior: el programa viejo y lo que extrajo al arrancar.</summary>
+    public static void CleanUp()
+    {
+        try
+        {
+            var exe = UiHooks.ExePath()!;
+            File.Delete(exe + ".old");
+            var mine = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            var all = Path.Combine(Path.GetDirectoryName(exe)!, ".extract", Path.GetFileNameWithoutExtension(exe));
+            if (!Directory.Exists(all) || !mine.StartsWith(all, StringComparison.OrdinalIgnoreCase)) return;
+            foreach (var dir in Directory.GetDirectories(all))
+                if (!mine.Equals(dir, StringComparison.OrdinalIgnoreCase)) Directory.Delete(dir, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Client.FileLog.Warn("Quedan restos de la versión anterior", ex); }
+    }
+
     public static void InstallAndRestart(string zipPath)
     {
         // Ejecutable realmente en marcha (single-file): su nombre define el rol y hay que preservarlo.

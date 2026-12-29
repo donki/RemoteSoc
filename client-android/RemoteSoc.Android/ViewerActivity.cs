@@ -78,7 +78,7 @@ public class ViewerActivity : Activity
         Add(_monitorBtn, ShowMonitorPicker);
         Add(AndroidTheme.IconButton(this, Resource.Drawable.ic_keyboard, S.T("Teclado", "Keyboard"), Color.White), ToggleKeyboard);
         Add(AndroidTheme.IconButton(this, Resource.Drawable.ic_quality, S.T("Calidad de la imagen", "Image quality"), Color.White), ShowQualityPicker);
-        Add(AndroidTheme.IconButton(this, Resource.Drawable.ic_send, S.T("Enviar archivo", "Send file"), Color.White), PickFile);
+        Add(AndroidTheme.IconButton(this, Resource.Drawable.ic_more, S.T("Más opciones", "More options"), Color.White), ShowMore);
         root.AddView(bar);
         AndroidTheme.FitSystemBars(root, bar, keyboard: true);
 
@@ -169,18 +169,22 @@ public class ViewerActivity : Activity
     private void ShowQualityPicker()
     {
         var names = QualityLevels.Select(l => l.Label).ToArray();
+        var dialog = new SocDialog(this, S.T("Calidad de la imagen", "Image quality"));
+        dialog.AddChoices(names, Array.FindIndex(QualityLevels, l => l.Q == _quality), i => { _quality = QualityLevels[i].Q; Apply(); });
         var gray = new CheckBox(this) { Text = S.T("Blanco y negro", "Black and white"), Checked = _grayscale };
         gray.CheckedChange += (_, e) => { _grayscale = e.IsChecked; Apply(); };
-        var frame = new FrameLayout(this);
-        frame.SetPadding(Dp(20), 0, Dp(20), 0);
-        frame.AddView(gray);
-        new AlertDialog.Builder(this)
-            .SetTitle(S.T("Calidad de la imagen", "Image quality"))!
-            .SetSingleChoiceItems(names, Array.FindIndex(QualityLevels, l => l.Q == _quality), (_, e) => { _quality = QualityLevels[e.Which].Q; Apply(); })!
-            .SetView(frame)!
-            .SetPositiveButton(S.T("Aceptar", "OK"), (_, _) => { })!
-            .Show();
+        dialog.Style(gray);
+        dialog.Body.AddView(gray);
+        dialog.Show(S.T("Aceptar", "OK"), () => true, cancel: false);
         void Apply() => _ = _viewer.SendSetQualityAsync(_quality, _grayscale, _cts.Token);
+    }
+
+    private void ShowMore()
+    {
+        var dialog = new SocDialog(this, S.T("Más opciones", "More options"));
+        dialog.AddAction(Resource.Drawable.ic_send, S.T("Enviar archivo", "Send file"), PickFile);
+        dialog.AddAction(Resource.Drawable.ic_lock, S.T("Enviar Ctrl+Alt+Supr", "Send Ctrl+Alt+Del"), () => new RemoteKeyboard(Send).PressSecureAttention());
+        dialog.Show(S.T("Cerrar", "Close"), () => true, cancel: false);
     }
 
     private int Dp(float dp) => AndroidTheme.Dp(this, dp);
@@ -191,14 +195,9 @@ public class ViewerActivity : Activity
         if (_monitorCount <= 1) return;
         var names = new string[_monitorCount];
         for (int i = 0; i < _monitorCount; i++) names[i] = S.T("Pantalla ", "Screen ") + (i + 1);
-        new AlertDialog.Builder(this)
-            .SetTitle(S.T("Elegir pantalla", "Choose screen"))!
-            .SetSingleChoiceItems(names, _currentMonitor, (_, e) =>
-            {
-                _ = _viewer.SendSelectMonitorAsync(e.Which, _cts.Token);
-            })!
-            .SetPositiveButton(S.T("Aceptar", "OK"), (_, _) => { })!
-            .Show();
+        var dialog = new SocDialog(this, S.T("Elegir pantalla", "Choose screen"));
+        dialog.AddChoices(names, _currentMonitor, i => _ = _viewer.SendSelectMonitorAsync(i, _cts.Token));
+        dialog.Show(S.T("Aceptar", "OK"), () => true, cancel: false);
     }
 
     private const int PickFileRequest = 4711;
@@ -273,8 +272,8 @@ public class ViewerActivity : Activity
         }
     }
 
-    // Sin haber recibido imagen: han pulsado Denegar o nadie ha contestado a la petición.
-    private static string NotAllowed => S.T("El equipo remoto no ha aceptado el control", "The remote computer did not allow the control");
+    // Sin haber recibido imagen: han pulsado Denegar, nadie ha contestado o no hay escritorio que enseñar.
+    private static string NotAllowed => S.T("Sin imagen: no lo han aceptado allí o no hay sesión iniciada", "No picture: it was not allowed there, or nobody is signed in");
 
     private bool _ended;
     private void Ended(string text) => RunOnUiThread(() => { _ended = true; SessionService.Stop(this); SetState(text, AndroidTheme.HeaderBad); });

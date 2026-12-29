@@ -5,6 +5,21 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.29.12 — El remoto como servicio de Windows
+
+### Corregido
+- Android: con la letra grande, los botones de Ajustes salían cortados, y en modo oscuro los textos apenas se leían.
+  Los cuadros son ahora propios, siguen el modo claro u oscuro y llevan los botones, con icono, fijos abajo.
+
+### Añadido
+- Android: si aún no hay servidor puesto, la aplicación recoge `remotesoc-config.json` de su carpeta al abrirse y lo borra.
+- Cada equipo tiene su propia contraseña de conexión: si no hay ninguna puesta, el programa crea una al azar, que se ve en
+  Ajustes. El gestor y Android la piden la primera vez, la guardan por equipo y la vuelven a pedir si deja de valer.
+- El remoto se puede instalar como servicio de Windows: el equipo se ve y se maneja sin que nadie haya iniciado sesión,
+  incluidas la pantalla de inicio, la de bloqueo y los avisos de permisos. Se instala desde el menú del icono o con
+  `RemoteSocRemoto.exe --install-service`, y se quita desde las aplicaciones de Windows.
+- Ctrl+Alt+Supr desde el visor de Windows y el de Android (también Ctrl+Alt+Fin); solo tiene efecto en equipos con el servicio.
+
 ## 2026.12.29.9 — Teclado en Android, túneles, configuración en la nube y versiones firmadas
 
 ### Añadido

@@ -151,6 +151,8 @@ public class MainActivity : Activity
         row.SetGravity(GravityFlags.CenterVertical);
         var e = new EditText(this) { InputType = secret ? Hidden : InputTypes.ClassText | InputTypes.TextVariationUri, Text = value, ContentDescription = label };
         e.SetSingleLine(true);
+        e.SetTextColor(AndroidTheme.Text(this));
+        e.BackgroundTintList = global::Android.Content.Res.ColorStateList.ValueOf(AndroidTheme.PrimaryText(this));
         if (secret) e.TransformationMethod = global::Android.Text.Method.PasswordTransformationMethod.Instance;
         e.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
         row.AddView(e);
@@ -173,28 +175,18 @@ public class MainActivity : Activity
 
     private void ShowSettings()
     {
-        var layout = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        layout.SetPadding(Dp(20), Dp(4), Dp(12), Dp(4));
+        var dialog = new SocDialog(this, S.T("Ajustes", "Settings"));
+        var layout = dialog.Body;
         var server = AddField(layout, S.T("Servidor (varias direcciones, separadas por «;»)", "Server (several addresses, separated by “;”)"), _cfg.Server);
         var key = AddField(layout, S.T("Clave de acceso del servidor", "Server access key"), _cfg.AccessKey, secret: true);
         var cert = AddField(layout, S.T("Huella SHA-256 del certificado", "Certificate SHA-256 fingerprint"), _cfg.ServerCertSha256);
         var user = AddField(layout, S.T("Usuario de gestión", "Management user"), _cfg.ApiUser);
         var pass = AddField(layout, S.T("Contraseña de gestión", "Management password"), _cfg.ApiPassword, secret: true);
-        var conn = AddField(layout, S.T("Contraseña de conexión", "Connection password"), _cfg.ConnectionPassword, secret: true);
+        var passwords = new Dictionary<string, string>();   // las que vengan en una configuración pegada
         var version = Label("RemoteSoc v" + AppVersion.Current, 12);
         version.SetPadding(0, Dp(12), 0, 0);
         layout.AddView(version);
-        var scroll = new ScrollView(this);
-        scroll.AddView(layout);
-
-        var dialog = new AlertDialog.Builder(this)
-            .SetTitle(S.T("Ajustes", "Settings"))!
-            .SetView(scroll)!
-            .SetPositiveButton(S.T("Guardar", "Save"), (_, _) => { })!
-            .SetNegativeButton(S.T("Cancelar", "Cancel"), (_, _) => { })!
-            .SetNeutralButton(S.T("Pegar configuración", "Paste settings"), (_, _) => { })!
-            .Show()!;
-        dialog.GetButton((int)global::Android.Content.DialogButtonType.Neutral)!.Click += (_, _) =>
+        dialog.Extra(Resource.Drawable.ic_paste, S.T("Pegar configuración", "Paste settings"), () =>
         {
             var clip = (global::Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;
             if (AndroidConfig.Parse(clip.PrimaryClip?.GetItemAt(0)?.CoerceToText(this)) is not { } v)
@@ -202,19 +194,21 @@ public class MainActivity : Activity
                 Toast.MakeText(this, S.T("Copia antes el texto de la configuración (el JSON que empieza por «{»).", "First copy the settings text (the JSON starting with “{”)."), ToastLength.Long)?.Show();
                 return;
             }
-            foreach (var (box, name) in new[] { (server, "Server"), (key, "AccessKey"), (cert, "ServerCertSha256"), (user, "ApiUser"), (pass, "ApiPassword"), (conn, "ConnectionPassword") })
+            foreach (var (box, name) in new[] { (server, "Server"), (key, "AccessKey"), (cert, "ServerCertSha256"), (user, "ApiUser"), (pass, "ApiPassword") })
                 if (v.TryGetValue(name, out var text)) box.Text = text;
-        };
-        dialog.GetButton((int)global::Android.Content.DialogButtonType.Positive)!.Click += (_, _) =>
+            passwords = AndroidConfig.ParsePasswords(clip.PrimaryClip?.GetItemAt(0)?.CoerceToText(this));
+        });
+        dialog.Show(S.T("Guardar", "Save"), () =>
         {
-            if (ServerAddresses.Parse(server.Text).Count == 0) { server.Error = S.T("Escríbelo como https://IP:puerto", "Write it as https://IP:port"); return; }
+            if (ServerAddresses.Parse(server.Text).Count == 0) { server.Error = S.T("Escríbelo como https://IP:puerto", "Write it as https://IP:port"); server.RequestFocus(); return false; }
             (_cfg.Server, _cfg.AccessKey, _cfg.ServerCertSha256) = (server.Text!.Trim(), key.Text!.Trim(), cert.Text!.Trim());
-            (_cfg.ApiUser, _cfg.ApiPassword, _cfg.ConnectionPassword) = (user.Text!.Trim(), pass.Text!, conn.Text!);
+            (_cfg.ApiUser, _cfg.ApiPassword) = (user.Text!.Trim(), pass.Text!);
+            foreach (var (id, password) in passwords) _cfg.DevicePasswords[id] = password;
             _cfg.Save(this);
-            dialog.Dismiss();
             _api = null; // con lo nuevo, otro inicio de sesión
             _ = RefreshAsync();
-        };
+            return true;
+        });
     }
 
     // --- Lista y conexión ---
@@ -257,24 +251,27 @@ public class MainActivity : Activity
     {
         if (_api is null || e.Position < 0 || e.Position >= _devices.Count) return;
         var target = _devices[e.Position];
-        var layout = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        layout.SetPadding(Dp(20), Dp(4), Dp(12), 0);
-        var input = AddField(layout, S.T("Contraseña de conexión", "Connection password"), _cfg.ConnectionPassword, secret: true);
-        new AlertDialog.Builder(this)
-            .SetTitle(target.Alias)!
-            .SetView(layout)!
-            .SetPositiveButton(S.T("Controlar", "Control"), async (_, _) => await ConnectAsync(target, input.Text!))!
-            .SetNegativeButton(S.T("Cancelar", "Cancel"), (_, _) => { })!
-            .Show();
+        if (_cfg.DevicePasswords.TryGetValue(target.DeviceId, out var known)) _ = ConnectAsync(target, known, remembered: true);
+        else AskPassword(target, "");
     }
 
-    private async Task ConnectAsync(DeviceInfo target, string pwd)
+    // Cada equipo tiene su contraseña: se pide la primera vez y si deja de valer.
+    private void AskPassword(DeviceInfo target, string known)
+    {
+        var dialog = new SocDialog(this, target.Alias);
+        var input = AddField(dialog.Body, S.T("Contraseña de conexión", "Connection password"), known, secret: true);
+        dialog.Show(S.T("Controlar", "Control"), () => { _ = ConnectAsync(target, input.Text!, remembered: false); return true; });
+    }
+
+    private async Task ConnectAsync(DeviceInfo target, string pwd, bool remembered)
     {
         var before = _status.Text;
         try
         {
             _status.Text = S.T("Abriendo la sesión con ", "Opening the session with ") + target.Alias + "…";
             var ticket = await _api!.CreateSessionAsync(_deviceId, target.DeviceId, pwd);
+            _cfg.DevicePasswords[target.DeviceId] = pwd;
+            _cfg.Save(this);
             var intent = new global::Android.Content.Intent(this, typeof(ViewerActivity));
             intent.PutExtra("relayHost", ticket.RelayHost);
             intent.PutExtra("relayPort", ticket.RelayPort);
@@ -286,6 +283,11 @@ public class MainActivity : Activity
             intent.PutExtra("acceptSelfSigned", _cfg.AcceptSelfSignedCerts);
             StartActivity(intent);
             _status.Text = before;
+        }
+        catch (HttpRequestException ex) when (remembered && ex.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        {
+            _status.Text = before;
+            AskPassword(target, pwd);
         }
         catch (Exception ex)
         {

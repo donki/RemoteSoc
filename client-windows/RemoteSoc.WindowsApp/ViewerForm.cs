@@ -57,6 +57,7 @@ public sealed class ViewerForm : ChromeForm
         _qualityBtn = AddCaptionButton(SocMenu.GlyphQuality, L.T("Calidad de la imagen"), (_, _) => ShowQualityMenu(), "Quality");
         _monitorBtn = AddCaptionButton(SocMenu.GlyphMonitor, L.T("Elegir pantalla"), (_, _) => ShowMonitorMenu(), "Monitor");
         _monitorBtn.Visible = false; // solo si el remoto reporta más de una pantalla
+        AddCaptionButton(SocMenu.GlyphShield, L.T("Enviar Ctrl+Alt+Supr"), (_, _) => new RemoteKeyboard(Send).PressSecureAttention(), "SecureAttention");
         EnableFullscreenButton();
 
         _netTimer.Tick += (_, _) => UpdateNetStats();

@@ -1,3 +1,8 @@
+# 2026.12.29.12
+Each computer has its own connection password. You are asked for it the first time you control it, and it is remembered.
+The remote can run as a service: control the computer with nobody signed in. It is in the menu of its icon.
+Button to send Ctrl+Alt+Del.
+On the phone, the Settings and connection dialogs follow dark mode and their buttons are no longer cut off with large text.
 # 2026.12.29.9
 Tunnels: reach other computers on the remote network (an internal website, a remote desktop, a file server) without a VPN.
 They must be allowed in the Settings of the computer you go through; they are off by default.

@@ -1,3 +1,8 @@
+# 2026.12.29.12
+Cada equipo tiene su propia contraseña de conexión. Se pide la primera vez que lo controlas y se recuerda.
+El remoto puede funcionar como servicio: controla el equipo sin que nadie haya iniciado sesión. Está en el menú de su icono.
+Botón para enviar Ctrl+Alt+Supr.
+En el móvil, los cuadros de Ajustes y de conexión siguen el modo oscuro y sus botones ya no se cortan con la letra grande.
 # 2026.12.29.9
 Túneles: llega a otros equipos de la red remota (una web interna, un escritorio remoto, un servidor de archivos) sin VPN.
 Hay que permitirlos en los Ajustes del equipo por el que se pasa; de fábrica están apagados.

@@ -630,8 +630,12 @@ public sealed class ClientConfigTests : IDisposable
         {
             Server = "https://s", DeviceId = "D", Alias = "A", Role = ClientRole.Remote, Group = "G",
             RelayHost = "h", RelayPort = 5, ConfirmAccess = true, AutoStart = false,
+            DevicePasswords = { ["PC-1"] = ClientConfig.NewPassword(), ["PC-2"] = ClientConfig.NewPassword() },
         };
         c.Save();
+        Assert.NotEqual(c.DevicePasswords["PC-1"], c.DevicePasswords["PC-2"]);
+        Assert.DoesNotContain(c.DevicePasswords["PC-1"], File.ReadAllText(_path));   // en el fichero van cifradas
+        Assert.Equal(c.DevicePasswords, ClientConfig.Load().DevicePasswords);
         var json = JsonDocument.Parse(File.ReadAllText(_path)).RootElement;
         Assert.Equal("https://s", json.GetProperty("Server").GetString());
 

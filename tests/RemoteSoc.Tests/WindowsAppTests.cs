@@ -88,6 +88,7 @@ public sealed class WindowsAppTests : IDisposable
         UiHooks.Start = psi => _started.Add(psi);
         UiHooks.CurrentUser = () => Registry.CurrentUser.OpenSubKey(Branch, writable: true)!;
         UiHooks.ExePath = () => @"C:\Programas\RemoteSocGestor.exe";
+        UiHooks.ServiceInstalled = () => false;
         UiHooks.ReadClipboard = () => _clipboard;
         UiHooks.WriteClipboard = t => _clipboard = t;
         UiHooks.DialogShown = f =>
@@ -103,6 +104,7 @@ public sealed class WindowsAppTests : IDisposable
         UiHooks.Start = psi => Process.Start(psi)?.Dispose();
         UiHooks.CurrentUser = () => Registry.CurrentUser;
         UiHooks.ExePath = () => Environment.ProcessPath;
+        UiHooks.ServiceInstalled = AgentService.IsInstalled;
         UiHooks.ReadClipboard = () => Clipboard.ContainsText() ? Clipboard.GetText() : null;
         UiHooks.WriteClipboard = Clipboard.SetText;
         UiHooks.DialogShown = null;
@@ -279,6 +281,59 @@ public sealed class WindowsAppTests : IDisposable
     }
 
     [Fact]
+    public void ActualizarElServicio_CambiaElProgramaEnSuSitioSinGuiones()
+    {
+        using var dir = new TempDir();
+        var exe = dir.File("RemoteSocServicio.exe");
+        File.WriteAllText(exe, "viejo");
+        UiHooks.ExePath = () => exe;
+        var zip = dir.File("update.zip");
+        using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+        using (var w = new StreamWriter(z.CreateEntry("RemoteSocClient.exe").Open()))
+            w.Write("nuevo");
+        WindowsUpdater.ReplaceInPlace(zip);
+        Assert.Equal("nuevo", File.ReadAllText(exe));
+        Assert.Equal("viejo", File.ReadAllText(exe + ".old"));
+        Assert.Empty(_started);
+        WindowsUpdater.CleanUp();
+        Assert.Equal([exe], Directory.GetFileSystemEntries(dir.Path));
+
+        // Un paquete sin el programa dentro no puede dejar el equipo sin servicio.
+        using (var z = ZipFile.Open(zip, ZipArchiveMode.Create)) z.CreateEntry("otra.txt");
+        Assert.ThrowsAny<IOException>(() => WindowsUpdater.ReplaceInPlace(zip));
+        Assert.Equal("nuevo", File.ReadAllText(exe));
+    }
+
+    [Fact]
+    public void Servicio_SuConfiguracionYSusCarpetasSoloLasTocaUnAdministrador()
+    {
+        var own = new ClientConfig { Server = "https://a:1", ConnectionPassword = "c", Role = ClientRole.Manager, CloudTokens = "t", CloudProvider = "p", AutoStart = true, AllowTunnels = true };
+        var copy = own.ForService();
+        Assert.Equal(("https://a:1", "c", ClientRole.Remote, "", "", false, true),
+            (copy.Server, copy.ConnectionPassword, copy.Role, copy.CloudTokens, copy.CloudProvider, copy.AutoStart, copy.AllowTunnels));
+        Assert.Equal("t", own.CloudTokens);
+
+        var acl = AgentServiceSetup.Private();
+        Assert.True(acl.AreAccessRulesProtected);
+        Assert.Equal(["S-1-5-18", "S-1-5-32-544"], acl.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))
+            .Cast<System.Security.AccessControl.AuthorizationRule>().Select(r => r.IdentityReference.Value).Order());
+
+        Assert.Equal("\"C:\\a b\\x.exe\" --service", AgentServiceSetup.CommandLine(@"C:\a b\x.exe"));
+        Assert.All(AgentServiceSetup.Variables(@"C:\p"), v => Assert.Contains(@"=C:\p\", v));   // nada en la carpeta temporal común
+    }
+
+    [Fact]
+    public void Servicio_SinPermisoDeAdministradorLoPide()
+    {
+        if (Environment.IsPrivilegedProcess) return;
+        Assert.Equal(1, AgentServiceSetup.Run(AgentServiceSetup.InstallArg, quiet: false));
+        var start = Assert.Single(_started);
+        Assert.Equal((AgentServiceSetup.InstallArg, "runas"), (start.Arguments, start.Verb));
+        Assert.Equal(1, AgentServiceSetup.Run(AgentServiceSetup.UninstallArg, quiet: true));
+        Assert.Single(_started);
+    }
+
+    [Fact]
     public void Actualizar_DescomprimeAlLadoYDejaElGuionQueReinicia()
     {
         using var dir = new TempDir();
@@ -383,6 +438,20 @@ public sealed class WindowsAppTests : IDisposable
             Answer(null, "Cancelar");
             connect = (Task)Sta.Call(f, "ConnectSelectedAsync")!;
             Sta.WaitFor(() => connect.IsCompleted);
+            Assert.Empty(cfg.DevicePasswords);   // solo se recuerda la que ha valido
+
+            // una recordada que ya no vale se vuelve a pedir, con la vieja puesta y sin aviso de error
+            foreach (var id in (string[])["PC-1", "PC-2", "PC-3"]) cfg.DevicePasswords[id] = "vieja";
+            int notices = _messages.Count;
+            _dialogs.Enqueue(d =>
+            {
+                Assert.Contains("vieja", Sta.All<TextBox>(d).Select(t => t.Text));
+                d.DialogResult = DialogResult.Cancel;
+            });
+            connect = (Task)Sta.Call(f, "ConnectSelectedAsync")!;
+            Sta.WaitFor(() => connect.IsCompleted);
+            Assert.Empty(_dialogs);
+            Assert.Equal(notices, _messages.Count);
 
             // se enseña desde la bandeja y se pinta la lista (grupos y equipos)
             Sta.Call(f, "ShowFromTray");

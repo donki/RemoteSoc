@@ -29,7 +29,11 @@ public sealed class ClientConfig
     public string ApiPassword { get; set; } = "";
     public string DeviceId { get; set; } = "";
     public string Alias { get; set; } = "";
+    /// <summary>La que hay que saber para controlar ESTE equipo. Cada equipo tiene la suya: si falta, se inventa una.</summary>
     public string ConnectionPassword { get; set; } = "";
+
+    /// <summary>Las de los equipos que ya se han controlado desde aquí, por identificador.</summary>
+    public Dictionary<string, string> DevicePasswords { get; set; } = [];
 
     /// <summary>
     /// Rol de este cliente:
@@ -95,7 +99,7 @@ public sealed class ClientConfig
     public static string AppDir =>
         Path.GetDirectoryName(Environment.ProcessPath) is { Length: > 0 } d ? d : AppContext.BaseDirectory;
 
-    private const string FileName = "remotesoc-client-conf.json";
+    internal const string FileName = "remotesoc-client-conf.json";
 
     public static ClientConfig Load()
     {
@@ -115,6 +119,7 @@ public sealed class ClientConfig
         cfg.ConnectionPassword = SecretText.Open(cfg.ConnectionPassword);
         cfg.AccessKey = SecretText.Open(cfg.AccessKey);
         cfg.CloudTokens = SecretText.Open(cfg.CloudTokens);
+        cfg.DevicePasswords = cfg.DevicePasswords.Select(p => (p.Key, Value: SecretText.Open(p.Value))).Where(p => p.Value.Length > 0).ToDictionary(p => p.Key, p => p.Value);
 
         // Overrides por entorno (útil para lanzar varias instancias de demo en una máquina).
         cfg.Server = Env("REMOTESOC_SERVER") ?? cfg.Server;
@@ -138,6 +143,17 @@ public sealed class ClientConfig
         }
     }
 
+    /// <summary>Contraseña de conexión al azar (unos 93 bits), sin letras ni cifras que se confundan al copiarla a mano.</summary>
+    internal static string NewPassword() => RandomNumberGenerator.GetString("abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789", 16);
+
+    /// <summary>Lo que necesita el servicio de Windows, y nada más (ni la nube ni los túneles del gestor). Claves en claro.</summary>
+    internal ClientConfig ForService()
+    {
+        var copy = (ClientConfig)MemberwiseClone();
+        (copy.Role, copy.AutoStart, copy.CloudProvider, copy.CloudTokens, copy.Tunnels, copy.DevicePasswords) = (ClientRole.Remote, false, "", "", [], []);
+        return copy;
+    }
+
     /// <summary>Persiste la configuración en remotesoc-client-conf.json (junto al ejecutable).</summary>
     public void Save()
     {
@@ -148,6 +164,7 @@ public sealed class ClientConfig
             stored.ConnectionPassword = SecretText.Seal(ConnectionPassword);
             stored.AccessKey = SecretText.Seal(AccessKey);
             stored.CloudTokens = SecretText.Seal(CloudTokens);
+            stored.DevicePasswords = DevicePasswords.ToDictionary(p => p.Key, p => SecretText.Seal(p.Value));
             File.WriteAllText(Path.Combine(AppDir, FileName), JsonSerializer.Serialize(stored, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { /* ignorar errores de escritura */ }

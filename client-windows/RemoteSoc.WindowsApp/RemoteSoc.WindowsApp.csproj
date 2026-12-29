@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <!-- Argon2id para la frase de la configuración en la nube (MIT). -->
+    <!-- El remoto como servicio de Windows (MIT). -->
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
     <ProjectReference Include="..\RemoteSoc.Client\RemoteSoc.Client.csproj" />
     <ProjectReference Include="..\..\src\RemoteSoc.Protocol\RemoteSoc.Protocol.csproj" />

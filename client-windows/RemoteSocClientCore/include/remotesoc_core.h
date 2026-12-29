@@ -24,6 +24,15 @@
 extern "C" {
 #endif
 
+// --- Escritorio que se ve ---
+
+// Con 1, la captura y la entrada siguen al escritorio que recibe el teclado (inicio de sesión, bloqueo,
+// avisos de permisos). Solo lo consigue un proceso del sistema; por defecto no se hace.
+REMOTESOC_API void remotesoc_follow_input_desktop(int32_t enabled);
+
+// Mantiene encendida la pantalla y, con `wake`, la despierta. Hay que repetirlo de vez en cuando.
+REMOTESOC_API void remotesoc_keep_display_on(int32_t wake);
+
 // --- Captura de pantalla ---
 
 // Frame capturado. El puntero `data` apunta a memoria mapeada del backend y solo es válido

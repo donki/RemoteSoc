@@ -25,6 +25,27 @@ void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
 // correcto sobre el escritorio virtual. Ancho 0 = no fijado todavía (se usa el primario).
 RECT g_activeMonitor = {0, 0, 0, 0};
 
+volatile LONG g_followDesktop = 0;
+
+// Pone este hilo en el escritorio que recibe ahora el teclado. Windows tiene uno para el inicio de sesión y
+// los avisos de permisos, y otro para el usuario: ni la captura ni SendInput cruzan de uno a otro.
+void AttachToInputDesktop() {
+    if (!g_followDesktop) return;
+    HDESK input = OpenInputDesktop(0, FALSE, GENERIC_ALL);
+    if (!input) return;
+    wchar_t wanted[64] = {}, current[64] = {};
+    DWORD n = 0;
+    GetUserObjectInformationW(input, UOI_NAME, wanted, sizeof(wanted), &n);
+    GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, current, sizeof(current), &n);
+    thread_local HDESK mine = nullptr; // el que abrió este hilo la vez anterior
+    if (wcscmp(wanted, current) != 0 && SetThreadDesktop(input)) {
+        if (mine) CloseDesktop(mine);
+        mine = input;
+    } else {
+        CloseDesktop(input);
+    }
+}
+
 struct CaptureContext {
     ID3D11Device*             device   = nullptr;
     ID3D11DeviceContext*      context  = nullptr;
@@ -95,13 +116,30 @@ int FindOutput(int index, IDXGIAdapter1** out_adapter, IDXGIOutput** out_output)
 
 } // namespace
 
+extern "C" REMOTESOC_API void remotesoc_follow_input_desktop(int32_t enabled) {
+    InterlockedExchange(&g_followDesktop, enabled ? 1 : 0);
+}
+
+extern "C" REMOTESOC_API void remotesoc_keep_display_on(int32_t wake) {
+    SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+    if (!wake) return;
+    AttachToInputDesktop();
+    INPUT in[2] = {}; // un píxel de ida y vuelta: solo el movimiento enciende una pantalla ya apagada
+    in[0].type = in[1].type = INPUT_MOUSE;
+    in[0].mi.dwFlags = in[1].mi.dwFlags = MOUSEEVENTF_MOVE;
+    in[0].mi.dx = 1; in[1].mi.dx = -1;
+    SendInput(2, in, sizeof(INPUT));
+}
+
 // --- Captura ---
 
 extern "C" REMOTESOC_API int32_t remotesoc_capture_monitor_count(void) {
+    AttachToInputDesktop();
     return FindOutput(-1, nullptr, nullptr);
 }
 
 extern "C" REMOTESOC_API void* remotesoc_capture_create(int32_t monitor_index) {
+    AttachToInputDesktop();
     IDXGIAdapter1* adapter = nullptr;
     IDXGIOutput* output = nullptr;
     FindOutput(monitor_index < 0 ? 0 : monitor_index, &adapter, &output);
@@ -206,6 +244,7 @@ extern "C" REMOTESOC_API void remotesoc_capture_destroy(void* handle) {
 
 extern "C" REMOTESOC_API void remotesoc_input_inject(const RemoteSocInputEvent* ev) {
     if (!ev) return;
+    AttachToInputDesktop();
     INPUT in = {};
 
     switch (ev->kind) {

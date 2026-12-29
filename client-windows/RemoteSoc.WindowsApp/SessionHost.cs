@@ -18,6 +18,13 @@ public sealed class SessionHost
     /// <summary>Clave de sesión del billete: el controlador tiene que presentarla lo primero.</summary>
     public string SessionKey { get; init; } = "";
 
+    /// <summary>Agente del servicio: nadie delante. Espera a que haya imagen, mantiene encendida la pantalla y
+    /// atiende Ctrl+Alt+Supr.</summary>
+    public bool Unattended { get; init; }
+
+    /// <summary>Dónde se dejan los archivos recibidos (por defecto, Descargas del usuario).</summary>
+    public string? DownloadDir { get; init; }
+
     /// <summary>A partir de este ancho la imagen se manda a la mitad, salvo en calidad alta.</summary>
     public const int HalfSizeFrom = 2300;
     public const int FullSizeQuality = 80;
@@ -62,7 +69,7 @@ public sealed class SessionHost
         var channel = new SessionChannel(ssl);
         await RequireAuthAsync(channel, ct);
         _channel = channel;
-        using var files = _files = new FileTransfer(channel);
+        using var files = _files = new FileTransfer(channel, DownloadDir);
         files.FileReceived += p => FileReceived?.Invoke(p);
 
         // Si el controlador se va, se para también la captura.
@@ -96,8 +103,9 @@ public sealed class SessionHost
 
     private async Task CaptureLoopAsync(SessionChannel channel, CancellationToken ct)
     {
+        if (Unattended) NativeCore.KeepDisplayOn(1);
         var capture = NativeCore.CaptureCreate(_currentMonitor);
-        if (capture == IntPtr.Zero)
+        if (capture == IntPtr.Zero && !Unattended)
             throw new InvalidOperationException("No se pudo iniciar la captura DXGI (¿sin sesión de escritorio?).");
         _monitorCount = Math.Max(1, NativeCore.CaptureMonitorCount());
         var encoder = NativeCore.EncoderCreate(Quality);
@@ -111,6 +119,7 @@ public sealed class SessionHost
         (int Width, int Height) announced = default;
         bool full = true, degraded = false;
         int appliedPack = -1, lostFor = 0;
+        long lastWake = System.Diagnostics.Stopwatch.GetTimestamp();
         long lastSent = System.Diagnostics.Stopwatch.GetTimestamp();
         NativeCore.BeginPreciseTimer(1);
 
@@ -119,6 +128,11 @@ public sealed class SessionHost
             while (!ct.IsCancellationRequested)
             {
                 await _flow.WaitForRoomAsync(ct);
+                if (Unattended && System.Diagnostics.Stopwatch.GetElapsedTime(lastWake) > TimeSpan.FromSeconds(20))
+                {
+                    lastWake = System.Diagnostics.Stopwatch.GetTimestamp();
+                    NativeCore.KeepDisplayOn(0);
+                }
                 long started = System.Diagnostics.Stopwatch.GetTimestamp();
 
                 // ¿El controlador pidió otra pantalla? Recrea el capturador para ese monitor.
@@ -157,7 +171,9 @@ public sealed class SessionHost
                     // Pantalla de bloqueo, aviso de permisos o cambio de resolución: se espera y se sigue.
                     if (capture != IntPtr.Zero) NativeCore.CaptureDestroy(capture);
                     if (lostFor++ > 0) await Task.Delay(250, ct);
+                    if (lostFor == 20) FileLog.Warn("Llevo un rato sin imagen de la pantalla");
                     capture = NativeCore.CaptureCreate(_currentMonitor);
+                    _monitorCount = Math.Max(1, NativeCore.CaptureMonitorCount());
                     full = true;
                     continue;
                 }
@@ -261,6 +277,21 @@ public sealed class SessionHost
         catch (Exception ex) { FileLog.Warn("No se pudo saber si el clic cayó en una casilla de texto", ex); }
     }
 
+    private readonly HashSet<int> _modifiers = [];
+
+    /// <summary>¿Es Ctrl+Alt+Supr (o Fin, que no captura el equipo desde el que se controla)?</summary>
+    internal bool IsSecureAttention(InputMessage m)
+    {
+        if (m.Kind != (int)NativeCore.InputKind.Key) return false;
+        if (m.Code is 0x11 or 0x12 or >= 0xA2 and <= 0xA5)   // Control y Alt, genéricas o de un lado
+        {
+            if (m.Down != 0) _modifiers.Add(m.Code); else _modifiers.Remove(m.Code);
+            return false;
+        }
+        return m is { Down: 1, Code: 0x2E or 0x23 }
+            && _modifiers.Any(k => k is 0x11 or 0xA2 or 0xA3) && _modifiers.Any(k => k is 0x12 or 0xA4 or 0xA5);
+    }
+
     private async Task ReceiveLoopAsync(SessionChannel channel, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -277,6 +308,7 @@ public sealed class SessionHost
                     {
                         Kind = m.Kind, X = m.X, Y = m.Y, Code = m.Code, Down = m.Down, Wheel = m.Wheel,
                     };
+                    if (Unattended && IsSecureAttention(m)) { WindowsApp.SecureAttention.Request(); break; }
                     NativeCore.InputInject(ref ev);
                     if (m is { Kind: (int)NativeCore.InputKind.MouseButton, Code: 0, Down: 0 }) _ = ReportTextFocusAsync(channel, ct);
                     break;

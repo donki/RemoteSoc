@@ -15,6 +15,22 @@ public sealed class RemoteKeyboardTests
     private readonly RemoteKeyboard _keyboard;
     public RemoteKeyboardTests() => _keyboard = new RemoteKeyboard(_sent.Add);
 
+    [Fact]
+    public void CtrlAltSupr_LoReconoceElAgenteYNoSeQuedaNadaPulsado()
+    {
+        _keyboard.PressSecureAttention();
+        var host = new SessionHost();
+        Assert.Equal([2], _sent.Select((m, i) => (Yes: host.IsSecureAttention(m), i)).Where(x => x.Yes).Select(x => x.i));
+        Assert.All(_sent.GroupBy(m => m.Code), g => Assert.Equal([1, 0], g.Select(m => m.Down)));
+
+        InputMessage Key(int code, int down) => new(RemoteKeyboard.KeyKind, 0, 0, code, down, 0);
+        Assert.False(host.IsSecureAttention(Key(RemoteKeyboard.Delete, 1)));   // Supr a secas
+        Assert.False(host.IsSecureAttention(Key(0xA2, 1)));
+        Assert.False(host.IsSecureAttention(Key(0x23, 1)));                    // Ctrl+Fin
+        Assert.False(host.IsSecureAttention(Key(0xA4, 1)));
+        Assert.True(host.IsSecureAttention(Key(0x23, 1)));                     // Ctrl+Alt+Fin
+    }
+
     /// <summary>Lo que quedaría escrito en la casilla del equipo remoto.</summary>
     private string Written()
     {

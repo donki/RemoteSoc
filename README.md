@@ -20,6 +20,13 @@ Cambios en [CHANGELOG.md](CHANGELOG.md); paquetes en las releases del repositori
 
 Los clientes se actualizan solos con lo que el servidor tenga en `updates\`.
 
+## Controlar un equipo sin sesión iniciada
+
+En el menú del icono del remoto, «Funcionar también sin sesión iniciada» (pide permiso de administrador), o
+`RemoteSocRemoto.exe --install-service`; con `--quiet` no enseña avisos. Crea el servicio `RemoteSocAgent`, en
+`Archivos de programa\RemoteSoc Connection`, que enseña siempre la consola del equipo. Los archivos que recibe quedan en
+su carpeta `Recibidos`. Se quita desde las aplicaciones de Windows o con `--uninstall-service`.
+
 ## Túneles
 
 Como los de SSH: se elige un equipo, un puerto de aquí y un destino de la red de allí (`192.168.1.20:3389`), y se usa
@@ -40,7 +47,9 @@ Windows.
   relay solo ve bytes cifrados). Se comprueba la huella de los dos certificados.
 - Hacen falta tres cosas para controlar un equipo: la clave de acceso del servidor, el usuario de gestión y la
   contraseña de conexión del equipo. Tras varios intentos con claves malas, el servidor deja de contestar cinco minutos.
-- Las claves se guardan cifradas con la cuenta de Windows. Los servicios corren con una cuenta sin privilegios.
+- Las claves se guardan cifradas con la cuenta de Windows. Los servicios del servidor corren con una cuenta sin
+  privilegios. El del remoto necesita la del sistema para llegar a la pantalla de inicio de sesión: es opcional, no enseña
+  ventanas manejables y todo lo suyo está en una carpeta donde solo escribe un administrador.
 - Los paquetes publicados no llevan claves ni direcciones.
 
 ## Preparar los paquetes

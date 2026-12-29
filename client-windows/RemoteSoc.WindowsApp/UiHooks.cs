@@ -39,6 +39,9 @@ internal static class UiHooks
     /// <summary>El exe en marcha.</summary>
     public static Func<string?> ExePath { get; set; } = () => Environment.ProcessPath;
 
+    /// <summary>¿Este equipo ya se ofrece como servicio de Windows?</summary>
+    public static Func<bool> ServiceInstalled { get; set; } = AgentService.IsInstalled;
+
     /// <summary>Leer el texto del portapapeles (null si no hay).</summary>
     public static Func<string?> ReadClipboard { get; set; } = () => Clipboard.ContainsText() ? Clipboard.GetText() : null;
 
