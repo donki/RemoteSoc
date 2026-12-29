@@ -18,7 +18,9 @@ $cfg = [IO.File]::ReadAllText($path) | ConvertFrom-Json
 $cfg.Role = $Role
 if ($PrivateConfig) {
     $private = [IO.File]::ReadAllText((Resolve-Path $PrivateConfig)) | ConvertFrom-Json
-    foreach ($p in $private.PSObject.Properties) { $cfg | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force }
+    # Lo demás del JSON (la contraseña del túnel del servidor, por ejemplo) no viaja con los clientes.
+    $known = "Server", "AccessKey", "ServerCertSha256", "ApiUser", "ApiPassword", "ConnectionPassword"
+    foreach ($p in $private.PSObject.Properties | Where-Object Name -in $known) { $cfg | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force }
     # El remoto no lista equipos: no lleva las credenciales de gestión.
     if ($Role -eq "Remote") { $cfg.ApiUser = ""; $cfg.ApiPassword = "" }
 }

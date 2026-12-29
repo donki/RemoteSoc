@@ -20,6 +20,20 @@ Cambios en [CHANGELOG.md](CHANGELOG.md); paquetes en las releases del repositori
 
 Los clientes se actualizan solos con lo que el servidor tenga en `updates\`.
 
+## Túneles
+
+Como los de SSH: se elige un equipo, un puerto de aquí y un destino de la red de allí (`192.168.1.20:3389`), y se usa
+`127.0.0.1:<puerto>`. No hay VPN ni adaptadores de red. El equipo por el que se pasa tiene que permitirlos en Ajustes
+(de fábrica, no). Para que salga por el propio servidor, sin nadie con la sesión iniciada, se pone en su
+`appsettings.json` `"Gateway": { "Enabled": true, "Alias": "…", "Password": "…" }`. Solo en Windows.
+
+## Configuración en la nube
+
+El botón de la nube guarda y recupera los ajustes en el Google Drive o el OneDrive del usuario, en la carpeta privada
+de la aplicación (no ve nada más). Sale cifrada (Argon2id y AES-256-GCM) con una frase que no se guarda en
+ningún sitio: sin ella no se recupera. Los identificadores OAuth van en `oauth.local.props` (ver `oauth.props`). Solo en
+Windows.
+
 ## Seguridad
 
 - Todo va cifrado: la API por HTTPS y cada sesión con su propio TLS de extremo a extremo entre los dos equipos (el
@@ -34,11 +48,14 @@ Los clientes se actualizan solos con lo que el servidor tenga en `updates\`.
 ```
 pwsh packaging/build-dist.ps1                                   # paquetes sin claves, para publicar
 pwsh packaging/build-dist.ps1 -PrivateConfig C:\ruta\claves.json # listos para un servidor concreto: NO publicar
+pwsh packaging/publish-update.ps1 -Config claves.json -SigningKey firma.pem   # publica lo compilado en el servidor
 ```
+
+La clave pública de la firma está en `src/RemoteSoc.Protocol/PackageSignature.cs`; la privada, nunca en el repositorio.
 
 ## Pruebas
 
-A 2026-12-29: **195 pruebas**, todas correctas (193 en una pasada normal; dos necesitan el relay compilado y corren
+A 2026-12-29: **237 pruebas**, todas correctas (235 en una pasada normal; dos necesitan el relay compilado y corren
 con `REMOTESOC_E2E_RELAY=1`: el paso de bytes y una sesión completa con imagen). El banco tarda **unos 6 s**
 (`dotnet test --no-build`; 12 s con cobertura).
 

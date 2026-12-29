@@ -1,8 +1,10 @@
-# 2026.12.29.4
+# 2026.12.29.5
 Túneles: llega a otros equipos de la red remota (una web interna, un escritorio remoto, un servidor de archivos) sin VPN.
 Hay que permitirlos en los Ajustes del equipo por el que se pasa; de fábrica están apagados.
 El servidor también puede prestar su red, aunque allí no haya nadie con la sesión iniciada.
 Recibir un archivo con un nombre que ya se estaba usando no corta la sesión.
+Guarda tu configuración en tu Google Drive u OneDrive, cifrada con una frase que solo tú conoces, y recupérala en otro equipo.
+El gestor vuelve a abrirse como gestor: algunos equipos lo abrían como remoto.
 # 2026.12.29.2
 El programa se llama RemoteSoc en todas partes.
 Aspecto nuevo, claro u oscuro según Windows, con iconos y tarjetas como el resto de programas sOCratic.

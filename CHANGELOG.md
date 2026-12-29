@@ -5,6 +5,25 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.29.5 — Túneles, configuración en la nube y versiones firmadas
+
+### Añadido
+- **Túneles** al estilo de SSH: un puerto de este equipo sale por otro equipo (o por el servidor) y llega a cualquier
+  dispositivo de su red, sin VPN ni adaptadores. Apagados de fábrica en cada equipo; quedan guardados y se rehacen solos.
+- **El servidor presta su red** (`Gateway` en su configuración, apagado de fábrica), con su propia contraseña y un
+  registro de a dónde va cada conexión (`logs/Tuneles.log`).
+- **Configuración en la nube**: en el Google Drive o el OneDrive del usuario, cifrada con su frase antes de salir.
+- **Publicación firmada**: `publish-update.ps1` sube la versión al servidor en marcha; clientes y servidor se
+  actualizan solos y el servidor rechaza lo que no lleve la firma.
+
+### Corregido
+- El gestor se abría como remoto (2026.12.29.2 a .4) por cómo reconocía el nombre del ejecutable.
+- Recibir un archivo con un nombre en uso cortaba la sesión.
+- El APK se firma con la clave común; el que estaba instalado llevaba la de depuración y hay que desinstalarlo una vez.
+
+### Pruebas
+- 237 pruebas.
+
 ## 2026.12.29.2 — RemoteSoc: nombre nuevo, más fluido, más seguro y Android rehecho
 
 ### Cambiado
