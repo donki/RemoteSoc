@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Firma común de las apps sOCratic (la contraseña, por SOC_KEYSTORE_PASS). Con la clave de depuración,
+       Play Protect bloquea la actualización. -->
+  <PropertyGroup><SocSigning>$(MSBuildThisFileDirectory)..\..\..\..\Mobile\Shared\signing.props</SocSigning></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\RemoteSoc.Protocol\RemoteSoc.Protocol.csproj" />
     <ProjectReference Include="..\..\client-windows\RemoteSoc.Client\RemoteSoc.Client.csproj" />
@@ -21,5 +24,5 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
   </PropertyGroup>
+  <Import Project="$(SocSigning)" Condition="Exists('$(SocSigning)')" />
 </Project>
-

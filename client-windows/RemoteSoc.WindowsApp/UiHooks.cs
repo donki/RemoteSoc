@@ -17,6 +17,12 @@ internal static class UiHooks
     public static Func<ClientConfig, HttpClient> CreateHttp { get; set; } =
         cfg => RemoteSocHttp.Create(cfg.Server, cfg.AcceptSelfSignedCerts, accessKey: cfg.AccessKey, certSha256: cfg.ServerCertSha256);
 
+    private static readonly HttpClient CloudHttp = new() { Timeout = TimeSpan.FromSeconds(60) };
+
+    /// <summary>La cuenta de la nube donde se guarda la configuracion.</summary>
+    public static Func<CloudProvider, CloudAccount> CreateCloud { get; set; } = p =>
+        new(CloudHttp, p, url => Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })?.Dispose());
+
     /// <summary>Un aviso con un boton.</summary>
     public static Action<string, string, MessageBoxIcon> Message { get; set; } =
         SocDialog.Notice;

@@ -59,6 +59,10 @@ public sealed class ClientConfig
     /// (túneles). Apagado de fábrica: abre más que la pantalla.</summary>
     public bool AllowTunnels { get; set; } = false;
 
+    /// <summary>Cuenta de la nube con la que se entró para guardar la configuración (los tokens, cifrados con DPAPI).</summary>
+    public string CloudProvider { get; set; } = "";
+    public string CloudTokens { get; set; } = "";
+
     /// <summary>Túneles guardados en este gestor.</summary>
     public List<Client.TunnelRule> Tunnels { get; set; } = [];
 
@@ -110,6 +114,7 @@ public sealed class ClientConfig
         cfg.ApiPassword = SecretText.Open(cfg.ApiPassword);
         cfg.ConnectionPassword = SecretText.Open(cfg.ConnectionPassword);
         cfg.AccessKey = SecretText.Open(cfg.AccessKey);
+        cfg.CloudTokens = SecretText.Open(cfg.CloudTokens);
 
         // Overrides por entorno (útil para lanzar varias instancias de demo en una máquina).
         cfg.Server = Env("REMOTESOC_SERVER") ?? cfg.Server;
@@ -142,6 +147,7 @@ public sealed class ClientConfig
             stored.ApiPassword = SecretText.Seal(ApiPassword);
             stored.ConnectionPassword = SecretText.Seal(ConnectionPassword);
             stored.AccessKey = SecretText.Seal(AccessKey);
+            stored.CloudTokens = SecretText.Seal(CloudTokens);
             File.WriteAllText(Path.Combine(AppDir, FileName), JsonSerializer.Serialize(stored, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { /* ignorar errores de escritura */ }

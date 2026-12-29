@@ -77,6 +77,8 @@ internal static class Glyphs
     public const string Info = "\uE946";
     public const string Warning = "\uE7BA";
     public const string Computer = "\uE7F8";    // DeviceLaptopNoPic
+    public const string Cloud = "\uE753";
+    public const string Download = "\uE896";
     public const string Delete = "\uE74D";
     public const string Save = "\uE74E";
     public const string Remote = "\uE8AF";      // Remote

@@ -8,3 +8,4 @@ build/
 __pycache__/
 releases/
 TestResults/
+oauth.local.props

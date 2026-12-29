@@ -189,7 +189,19 @@ public class ChromeForm : Form
     /// <summary>Ajustes: si se guardan, el cliente se reinicia para aplicarlos.</summary>
     private protected static void EditSettings(ClientConfig cfg, Action exit)
     {
-        if (!SettingsDialog.Edit(cfg)) return;
+        if (SettingsDialog.Edit(cfg)) Restart(exit);
+    }
+
+    /// <summary>Configuración en la nube; si se recupera una, el cliente se reinicia para aplicarla.</summary>
+    private protected static void EditCloud(ClientConfig cfg, Action exit)
+    {
+        using var d = new CloudDialog(cfg);
+        UiHooks.ShowDialog(d);
+        if (d.Restored) Restart(exit);
+    }
+
+    private static void Restart(Action exit)
+    {
         if (UiHooks.ExePath() is { } exe) UiHooks.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
         exit();
     }

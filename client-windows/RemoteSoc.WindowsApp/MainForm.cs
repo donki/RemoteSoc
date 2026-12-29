@@ -61,6 +61,7 @@ public sealed class MainForm : ChromeForm
         _confirmAccess = _cfg.ConfirmAccess;
         _statusPill = AddCaptionStatus();
         AddCaptionButton(Glyphs.Settings, L.T("Ajustes"), (_, _) => OpenSettings(), "Settings");
+        AddCaptionButton(Glyphs.Cloud, L.T("Configuración en la nube"), (_, _) => OpenCloud(), "Cloud");
         AddCaptionButton(Glyphs.News, L.T("Novedades"), (_, _) => NewsDialog.Open(), "News");
         SetPill(false);
 
@@ -499,6 +500,7 @@ public sealed class MainForm : ChromeForm
 
         menu.Items.Add(SocMenu.Separator());
         menu.Items.Add(SocMenu.Item(L.T("Ajustes"), Glyphs.Settings, (_, _) => OpenSettings()));
+        menu.Items.Add(SocMenu.Item(L.T("Configuración en la nube"), Glyphs.Cloud, (_, _) => OpenCloud()));
         menu.Items.Add(SocMenu.Item(L.T("Novedades"), Glyphs.News, (_, _) => NewsDialog.Open()));
         menu.Items.Add(SocMenu.Separator());
         menu.Items.Add(SocMenu.Item(L.T("Salir"), SocMenu.GlyphExit, (_, _) => { _reallyExit = true; Close(); }));
@@ -525,6 +527,7 @@ public sealed class MainForm : ChromeForm
     }
 
     private void OpenSettings() => EditSettings(_cfg, () => { _reallyExit = true; Close(); });
+    private void OpenCloud() => EditCloud(_cfg, () => { _reallyExit = true; Close(); });
 
     private void HideToTray()
     {

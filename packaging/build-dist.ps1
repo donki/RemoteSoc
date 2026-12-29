@@ -84,6 +84,8 @@ dotnet build (Join-Path $repo "client-android\RemoteSoc.Android\RemoteSoc.Androi
 if ($LASTEXITCODE -ne 0) { throw "Fallo build Android." }
 $apk = Get-ChildItem (Join-Path $repo "client-android\RemoteSoc.Android\bin\Release\net10.0-android") -Filter "*-Signed.apk" |
        Select-Object -First 1
+$signer = & (Get-ChildItem "$(if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { 'D:\dev\android-sdk' })\build-tools\*\apksigner.bat" | Select-Object -Last 1).FullName verify --print-certs $apk.FullName
+if ("$signer" -match 'Android Debug') { throw "El APK ha salido firmado con la clave de depuración: falta SOC_KEYSTORE_PASS." }
 if ($apk) { Copy-Item $apk.FullName (Join-Path $andr "RemoteSoc.apk") -Force }
 
 Write-Host "== Configuración de los paquetes ==" -ForegroundColor Cyan

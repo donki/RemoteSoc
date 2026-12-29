@@ -1,0 +1,18 @@
+<Project>
+  <!-- Identificadores OAuth para guardar la configuración en Google Drive u OneDrive. Los valores están en
+       oauth.local.props (ignorado por git) o en variables de entorno. Sin ellos se compila igual y ese
+       proveedor no se ofrece.
+       · Microsoft: registro de Entra, cliente público, cuentas de empresa y personales, vuelta a http://127.0.0.1/auth/
+       · Google: cliente de tipo «aplicación de escritorio» en su propio proyecto -->
+  <Import Project="$(MSBuildThisFileDirectory)oauth.local.props" Condition="Exists('$(MSBuildThisFileDirectory)oauth.local.props')" />
+  <PropertyGroup>
+    <RsMicrosoftClientId Condition="'$(RsMicrosoftClientId)' == ''">$(RS_MS_CLIENT_ID)</RsMicrosoftClientId>
+    <RsGoogleClientId Condition="'$(RsGoogleClientId)' == ''">$(RS_GOOGLE_CLIENT_ID)</RsGoogleClientId>
+    <RsGoogleClientSecret Condition="'$(RsGoogleClientSecret)' == ''">$(RS_GOOGLE_CLIENT_SECRET)</RsGoogleClientSecret>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="MicrosoftClientId" Value="$(RsMicrosoftClientId)" />
+    <AssemblyMetadata Include="GoogleClientId" Value="$(RsGoogleClientId)" />
+    <AssemblyMetadata Include="GoogleClientSecret" Value="$(RsGoogleClientSecret)" />
+  </ItemGroup>
+</Project>
