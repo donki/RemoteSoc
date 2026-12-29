@@ -13,6 +13,7 @@ namespace RemoteSocServer;
 public sealed class PackagePublisher(ILogger<PackagePublisher> log)
 {
     public const string ServerPlatform = "server";
+    public const string SignatureFile = "signature.txt";
     public const long MaxSize = 512L * 1024 * 1024;
 
     private readonly SemaphoreSlim _turn = new(1, 1);
@@ -52,7 +53,7 @@ public sealed class PackagePublisher(ILogger<PackagePublisher> log)
                 log.LogWarning("Paquete {Platform} v{Version} RECHAZADO: la firma no es buena", platform, version);
                 return new(403, "La firma del paquete no es válida.");
             }
-            return platform == ServerPlatform ? await InstallAsync(incoming, version) : Host(incoming, dir, platform, version);
+            return platform == ServerPlatform ? await InstallAsync(incoming, version) : Host(incoming, dir, platform, version, signature!);
         }
         finally
         {
@@ -61,10 +62,11 @@ public sealed class PackagePublisher(ILogger<PackagePublisher> log)
         }
     }
 
-    private Result Host(string incoming, string dir, string platform, string version)
+    private Result Host(string incoming, string dir, string platform, string version, string signature)
     {
         var target = Path.Combine(dir, platform == "android" ? "RemoteSoc.apk" : "RemoteSocClient.zip");
-        // La versión, primero: es la fecha del paquete la que hace que se vuelva a leer.
+        // La versión y la firma, primero: es la fecha del paquete la que hace que se vuelvan a leer.
+        File.WriteAllText(Path.Combine(dir, SignatureFile), signature);
         File.WriteAllText(Path.Combine(dir, "version.txt"), version);
         File.Move(incoming, target, overwrite: true);
         log.LogInformation("Publicado el paquete {Platform} v{Version}", platform, version);

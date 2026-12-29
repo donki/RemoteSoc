@@ -301,7 +301,8 @@ public sealed class SessionChannel(Stream stream)
 
     public static int ParseTunnelId(byte[] p) => BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(0));
 
-    private async ValueTask SendAsync(SessionMessageType type, byte[] payload, CancellationToken ct)
+    /// <summary>Un mensaje tal cual. Lo usa la web del servidor, que reenvía sin interpretar.</summary>
+    public async ValueTask SendAsync(SessionMessageType type, byte[] payload, CancellationToken ct = default)
     {
         // Cabecera y contenido en una sola escritura: un registro TLS en vez de dos.
         var message = new byte[5 + payload.Length];

@@ -24,6 +24,10 @@ public sealed class DeviceAgent(
     /// <summary>Tipo de cliente que se anuncia (<c>Manager</c> o <c>Remote</c>).</summary>
     public string Kind { get; init; } = ClientKind.Remote;
 
+    /// <summary>Dar a conocer la contraseña de este equipo a los gestores, a través del servidor. Solo tiene
+    /// sentido si se comprueba el certificado del servidor: si no, podría quedársela quien lo suplantase.</summary>
+    public bool SharePassword { get; init; }
+
     /// <summary>Si se indica, el agente se conecta al relay por esta dirección en vez de la del
     /// ticket (útil cuando el relay del servidor no es alcanzable localmente por NAT).</summary>
     public string? RelayHostOverride { get; init; }
@@ -47,7 +51,7 @@ public sealed class DeviceAgent(
             {
                 if (!registered)
                 {
-                    await api.RegisterAsync(deviceId, alias, connectionPassword, certFingerprint, Group, Kind, ct);
+                    await api.RegisterAsync(deviceId, alias, connectionPassword, certFingerprint, Group, Kind, ct, SharePassword);
                     registered = true;
                     nextHeartbeat = DateTimeOffset.UtcNow + HeartbeatInterval;
                     ConnectivityChanged?.Invoke(true);

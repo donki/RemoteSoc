@@ -186,6 +186,40 @@ public class ChromeForm : Form
         pill.ForeColor = connected ? Theme.HeaderGood : Theme.HeaderWarning;
     }
 
+    // --- Autoactualización ---
+
+    /// <summary>
+    /// Mira cada seis horas si hay una versión nueva (en el servidor y en GitHub) y, si la hay, la descarga, la
+    /// comprueba y la instala. La espera inicial y la semilla, por equipo, reparten las descargas en el tiempo.
+    /// </summary>
+    private protected static async Task UpdateLoopAsync(RemoteSocApiClient api, string deviceId, Action<string> found, Action<string> install, CancellationToken ct)
+    {
+        int seed = deviceId.GetHashCode();
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(15 + new Random(seed).Next(0, 90)), ct);
+            while (true)
+            {
+                var nextWait = TimeSpan.FromHours(6);
+                try
+                {
+                    var dir = Path.Combine(Path.GetTempPath(), "remotesoc_update");
+                    Directory.CreateDirectory(dir);
+                    var package = Path.Combine(dir, "RemoteSocClient.zip");
+                    if (await new UpdateClient(api, "windows").FetchAsync(package, seed, v => { FileLog.Info($"Actualización disponible v{v}; descargando…"); found(v); }, ct) is { } version)
+                    {
+                        FileLog.Info($"Instalando actualización v{version} y reiniciando");
+                        install(package);
+                        return;
+                    }
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested) { nextWait = TimeSpan.FromMinutes(30); FileLog.Warn("Fallo en la comprobación/descarga de actualización", ex); }
+                await Task.Delay(nextWait, ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
     /// <summary>Ajustes: si se guardan, el cliente se reinicia para aplicarlos.</summary>
     private protected static void EditSettings(ClientConfig cfg, Action exit)
     {
@@ -200,7 +234,7 @@ public class ChromeForm : Form
         if (d.Restored) Restart(exit);
     }
 
-    private static void Restart(Action exit)
+    private protected static void Restart(Action exit)
     {
         if (UiHooks.ExePath() is { } exe) UiHooks.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
         exit();

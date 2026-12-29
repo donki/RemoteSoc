@@ -118,6 +118,7 @@ public sealed class RemoteForm : ChromeForm
         {
             Group = _cfg.Group,
             Kind = ClientKind.Remote,
+            SharePassword = _cfg.ChecksServer,
             RelayHostOverride = string.IsNullOrWhiteSpace(_cfg.RelayHost) ? null : _cfg.RelayHost,
             RelayPortOverride = _cfg.RelayPort,
         };
@@ -125,7 +126,12 @@ public sealed class RemoteForm : ChromeForm
         agent.ConnectivityChanged += connected => { if (IsHandleCreated) BeginInvoke(() => SetPill(connected)); };
         _ = Task.Run(() => agent.RunAsync(_cts.Token));
 
-        _ = Task.Run(() => UpdateLoopAsync(api, _cts.Token));
+        _ = Task.Run(() => UpdateLoopAsync(api, _cfg.DeviceId, _ => { }, package =>
+        {
+            if (_service) { WindowsUpdater.ReplaceInPlace(package); Updated = true; }
+            else WindowsUpdater.InstallAndRestart(package);
+            if (IsHandleCreated) BeginInvoke(() => { _reallyExit = true; Close(); });
+        }, _cts.Token));
         await Task.CompletedTask;
     }
 
@@ -172,43 +178,6 @@ public sealed class RemoteForm : ChromeForm
             }
         }
         if (IsHandleCreated) BeginInvoke(Apply); else Apply();
-    }
-
-    // --- Autoactualización (igual que el gestor: el remoto también se actualiza solo) ---
-    private async Task UpdateLoopAsync(RemoteSocApiClient api, CancellationToken ct)
-    {
-        int seed = _cfg.DeviceId.GetHashCode();
-        var rnd = new Random(seed);
-        try { await Task.Delay(TimeSpan.FromSeconds(15 + rnd.Next(0, 90)), ct); } catch { return; }
-
-        while (!ct.IsCancellationRequested)
-        {
-            TimeSpan nextWait = TimeSpan.FromHours(6);
-            try
-            {
-                var upd = new UpdateClient(api, "windows");
-                var m = await upd.CheckAsync(ct);
-                if (m is { UpdateAvailable: true } && !string.IsNullOrEmpty(m.Sha256))
-                {
-                    FileLog.Info($"Actualización disponible v{m.LatestVersion}; descargando…");
-                    var dir = Path.Combine(Path.GetTempPath(), "remotesoc_update");
-                    Directory.CreateDirectory(dir);
-                    var dest = Path.Combine(dir, m.FileName);
-                    if (await upd.DownloadWithRolloutAsync(m, dest, seed, ct: ct))
-                    {
-                        FileLog.Info($"Instalando actualización v{m.LatestVersion} y reiniciando");
-                        if (_service) { WindowsUpdater.ReplaceInPlace(dest); Updated = true; }
-                        else WindowsUpdater.InstallAndRestart(dest);
-                        if (IsHandleCreated) BeginInvoke(() => { _reallyExit = true; Close(); });
-                        return;
-                    }
-                }
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception ex) { nextWait = TimeSpan.FromMinutes(30); FileLog.Warn("Fallo en la comprobación/descarga de actualización", ex); }
-
-            try { await Task.Delay(nextWait, ct); } catch { return; }
-        }
     }
 
     // --- Bandeja, confirmación y cierre (idénticos en espíritu al gestor) ---

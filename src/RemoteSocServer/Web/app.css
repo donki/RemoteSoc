@@ -1,0 +1,50 @@
+/* Paleta sOCratic índigo, clara u oscura según el sistema. */
+:root { color-scheme: light dark; --primary: #3525cd; --page: #f8f9fa; --card: #fff; --line: #c7c4d8; --text: #191c1d; --soft: #464555; --accent: #3525cd; --hover: #e4e1ff; --bad: #ba1a1a; }
+@media (prefers-color-scheme: dark) { :root { --page: #141318; --card: #201f27; --line: #48454f; --text: #e6e1e9; --soft: #c7c4d8; --accent: #a9a3ff; --hover: #2e2a55; --bad: #ffb4ab; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+.defs { display: none; }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--primary); color: #fff; }
+header h1 { font-size: 19px; margin: 0; }
+#who { color: #c3c0ff; font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tools { display: flex; }
+button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .4; cursor: default; }
+.icon { background: transparent; color: inherit; width: 44px; padding: 0; }
+.icon:hover:enabled { background: rgb(127 127 127 / .22); }
+.primary { background: var(--primary); color: #fff; }
+.outline { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+main { max-width: 860px; margin: 0 auto; padding: 20px 16px; }
+.card, dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 12px; }
+#login { max-width: 380px; margin: 6vh auto 0; padding: 22px; display: grid; gap: 14px; }
+h2 { font-size: 17px; margin: 0; color: var(--accent); }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--soft); }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.check input { width: 20px; height: 20px; min-height: 0; accent-color: var(--primary); flex: none; }
+input, select { font: inherit; font-size: 15px; color: var(--text); background: var(--page); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 0 12px; width: 100%; }
+.error { color: var(--bad); margin: 0; }
+.error:empty, .text:empty { display: none; }
+#count { color: var(--soft); margin: 0 0 4px; }
+#list h3 { font-size: 13px; color: var(--accent); margin: 18px 0 8px; }
+.device { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 14px; margin-bottom: 8px; }
+.device > svg { color: var(--accent); margin-right: 10px; }
+.device .name { flex: 1; min-width: 0; }
+.device .name b, .device .name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device .name span { color: var(--soft); font-size: 13px; }
+.device .icon { color: var(--accent); }
+dialog { width: min(440px, calc(100vw - 32px)); padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+dialog form { display: grid; gap: 14px; }
+dialog p { margin: 0; overflow-wrap: anywhere; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+#remote { position: fixed; inset: 0; background: #141318; display: flex; flex-direction: column; height: 100dvh; }
+#rbar { display: flex; align-items: center; gap: 4px; padding: 4px 10px; background: var(--primary); color: #fff; overflow-x: auto; flex: none; }
+#rname { white-space: nowrap; }
+#rstate { flex: 1; color: #c3c0ff; font-size: 13px; padding: 0 10px; white-space: nowrap; }
+#rbar select { width: auto; min-height: 36px; background: #2a1cb8; color: #fff; border-color: #635bf2; }
+#stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
+#canvas { max-width: 100%; max-height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+#typing { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; }

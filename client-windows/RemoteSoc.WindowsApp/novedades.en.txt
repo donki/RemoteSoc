@@ -1,3 +1,8 @@
+# 2026.12.29.13
+Management web page on your server: see the computers online, look up and export their passwords, and control them from the browser.
+Get the passwords of the computers from the server, or import them from a file, with the key button.
+The program also updates itself from GitHub, and only installs versions with our signature.
+On the phone, pull the list down to refresh it.
 # 2026.12.29.12
 Each computer has its own connection password. You are asked for it the first time you control it, and it is remembered.
 The remote can run as a service: control the computer with nobody signed in. It is in the menu of its icon.

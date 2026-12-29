@@ -1,0 +1,380 @@
+'use strict';
+// Web de gestión de RemoteSoc: lista de equipos, contraseñas, exportación y control desde el navegador.
+
+const es = !navigator.language || navigator.language.toLowerCase().startsWith('es');
+const T = (a, b) => es ? a : b;
+const $ = s => document.querySelector(s);
+document.documentElement.lang = es ? 'es' : 'en';
+
+const words = {
+  login: T('Entrar en la gestión', 'Sign in to manage'), user: T('Usuario de gestión', 'Management user'),
+  password: T('Contraseña', 'Password'), enter: T('Entrar', 'Sign in'), cancel: T('Cancelar', 'Cancel'),
+};
+for (const e of document.querySelectorAll('[data-t]')) e.textContent = words[e.dataset.t];
+const names = {
+  refresh: T('Actualizar la lista', 'Refresh the list'), export: T('Exportar las contraseñas', 'Export the passwords'), logout: T('Salir', 'Sign out'),
+  cad: 'Ctrl+Alt+Supr', win: T('Tecla Windows', 'Windows key'), keys: T('Teclado', 'Keyboard'), full: T('Pantalla completa', 'Full screen'),
+  leave: T('Terminar la sesión', 'End the session'), screen: T('Pantalla', 'Screen'), quality: T('Calidad de la imagen', 'Image quality'), typing: T('Teclado', 'Keyboard'),
+};
+if (!es) names.cad = 'Ctrl+Alt+Del';
+for (const [id, name] of Object.entries(names)) { const e = $('#' + id); e.setAttribute('aria-label', name); if (id !== 'typing') e.title = name; }
+
+function icon(id) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#i-' + id);
+  svg.append(use);
+  return svg;
+}
+function el(tag, cls, ...children) { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...children); return e; }
+
+async function call(path, body) {
+  const r = await fetch('/web/' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401 && path !== 'login') showLogin();
+  return r;
+}
+const failed = () => T('No se llega al servidor. Comprueba la red.', 'The server cannot be reached. Check the network.');
+
+// --- Entrar y salir ---
+
+function showLogin() {
+  $('#devices').hidden = $('#tools').hidden = true;
+  $('#who').textContent = '';
+  if ($('#login').hidden) { $('#login').hidden = false; $('#login').elements.user.focus(); }
+}
+
+$('#login').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, error = f.querySelector('.error'), button = f.querySelector('button');
+  error.textContent = ''; button.disabled = true;
+  try {
+    const r = await call('login', { user: f.elements.user.value.trim(), password: f.elements.password.value });
+    if (r.ok) { f.elements.password.value = ''; await load(); }
+    else error.textContent = r.status === 429 ? T('Demasiados intentos. Espera cinco minutos.', 'Too many attempts. Wait five minutes.')
+      : r.status === 401 ? T('El usuario o la contraseña no son correctos.', 'Wrong user or password.') : failed();
+  } catch { error.textContent = failed(); }
+  button.disabled = false;
+});
+$('#logout').addEventListener('click', async () => { try { await call('logout', {}); } catch { } showLogin(); });
+
+// --- Lista ---
+
+let shown = '';
+async function load() {
+  let data;
+  try { const r = await call('devices'); if (!r.ok) return; data = await r.json(); }
+  catch { if (!$('#devices').hidden) $('#count').textContent = failed(); else showLogin(); return; }
+  $('#login').hidden = true;
+  $('#devices').hidden = $('#tools').hidden = false;
+  $('#who').textContent = `${data.user} · v${data.version}`;
+  const n = data.devices.length;
+  $('#count').textContent = n === 0 ? T('No hay ningún equipo conectado.', 'No computers online.') : n === 1 ? T('1 equipo conectado', '1 computer online') : n + T(' equipos conectados', ' computers online');
+  $('#export').disabled = !data.devices.some(d => d.hasPassword);
+  const now = JSON.stringify(data.devices);
+  if (now === shown) return;   // sin cambios no se rehace: se perdería el foco
+  shown = now;
+  const list = $('#list'), none = T('Sin grupo', 'No group'), groups = new Map();
+  for (const d of data.devices.sort((a, b) => a.alias.localeCompare(b.alias))) {
+    const g = d.group || none;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(d);
+  }
+  list.replaceChildren();
+  for (const [g, devices] of [...groups].sort((a, b) => (a[0] === none) - (b[0] === none) || a[0].localeCompare(b[0])))
+    list.append(el('h3', '', g), ...devices.map(row));
+}
+
+function row(d) {
+  const network = d.kind === 'Gateway';
+  const name = el('div', 'name', el('b', '', d.alias + (network ? T(' (red del servidor)', ' (server network)') : d.kind === 'Manager' ? T(' (gestor)', ' (manager)') : '')),
+    el('span', '', d.address ? `${d.id} · ${d.address}` : d.id));
+  const act = (ic, title, click, enabled = true) => {
+    const b = el('button', 'icon', icon(ic));
+    b.title = title; b.setAttribute('aria-label', `${title}: ${d.alias}`); b.disabled = !enabled;
+    b.addEventListener('click', click);
+    return b;
+  };
+  const e = el('div', 'card device', icon(network ? 'net' : 'control'), name);
+  if (!network) {
+    e.append(act('control', T('Controlar', 'Control'), () => connect(d)));
+    e.append(act('key', d.hasPassword ? T('Ver la contraseña de conexión', 'Show the connection password')
+      : T('Sin contraseña que enseñar: actualiza RemoteSoc en ese equipo', 'No password to show: update RemoteSoc on that computer'), () => showPassword(d), d.hasPassword));
+  }
+  e.append(act('group', T('Mover a un grupo', 'Move to a group'), () => move(d)));
+  return e;
+}
+
+$('#refresh').addEventListener('click', load);
+setInterval(() => { if (!document.hidden && !$('#devices').hidden && $('#remote').hidden) load(); }, 5000);
+
+// --- Cuadro de diálogo ---
+
+/** Pregunta y ejecuta accept(valor, marcada): si devuelve un texto, es el error y no se cierra. */
+function ask({ title, text = '', field, value = '', secret = false, check, yes, accept, readOnly = false }) {
+  const d = $('#ask'), form = d.querySelector('form'), input = d.querySelector('.field input'), box = d.querySelector('.check input'), error = d.querySelector('.error');
+  d.querySelector('h2').textContent = title;
+  d.querySelector('.text').textContent = text;
+  d.querySelector('.field').hidden = field === undefined;
+  d.querySelector('.field span').textContent = field ?? '';
+  input.type = secret ? 'password' : 'text'; input.value = value; input.readOnly = readOnly; input.autocomplete = secret ? 'new-password' : 'off';
+  d.querySelector('.check').hidden = check === undefined;
+  d.querySelector('.check span').textContent = check ?? '';
+  box.checked = false;
+  d.querySelector('.yes').textContent = yes;
+  error.textContent = '';
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const button = form.querySelector('.primary');
+    button.disabled = true;
+    let message;
+    try { message = await accept(input.value, box.checked); } catch { message = failed(); }
+    button.disabled = false;
+    if (message) error.textContent = message; else d.close();
+  };
+  d.onclose = () => { input.value = ''; };
+  d.showModal();
+  if (field !== undefined) { input.focus(); input.select(); }
+}
+$('#ask .cancel').addEventListener('click', () => $('#ask').close());
+
+async function showPassword(d) {
+  let r;
+  try { r = await call(`devices/${encodeURIComponent(d.id)}/password`, {}); } catch { $('#count').textContent = failed(); return; }
+  if (!r.ok) return;
+  ask({ title: d.alias, field: T('Contraseña de conexión', 'Connection password'), value: await r.text(), readOnly: true, yes: T('Copiar', 'Copy'),
+    accept: async v => { try { await navigator.clipboard.writeText(v); } catch { return T('El navegador no deja copiar: selecciónala y cópiala a mano.', 'The browser does not allow copying: select it and copy it by hand.'); } } });
+}
+
+function move(d) {
+  ask({ title: T('Mover a un grupo', 'Move to a group'), field: T(`Grupo para «${d.alias}» (vacío = sin grupo)`, `Group for “${d.alias}” (empty = no group)`), value: d.group, yes: T('Mover', 'Move'),
+    accept: async v => { const r = await call(`devices/${encodeURIComponent(d.id)}/group`, { group: v }); if (!r.ok) return T('Ese equipo ya no está conectado.', 'That computer is no longer online.'); load(); } });
+}
+
+$('#export').addEventListener('click', () => ask({
+  title: T('Exportar las contraseñas', 'Export the passwords'),
+  text: T('Se descarga un fichero cifrado con las contraseñas de los equipos conectados. En RemoteSoc para Windows o Android se importa con el botón de la llave y esta misma frase.',
+    'An encrypted file with the passwords of the online computers is downloaded. RemoteSoc for Windows or Android imports it with the key button and this same passphrase.'),
+  field: T('Frase para cifrarlo (al menos 10 caracteres)', 'Passphrase to encrypt it (at least 10 characters)'), secret: true,
+  check: T('Incluir también los datos para entrar en el servidor', 'Also include the data to sign in to the server'), yes: T('Exportar', 'Export'),
+  accept: async (passphrase, includeServer) => {
+    if (passphrase.length < 10) return T('La frase tiene que tener al menos 10 caracteres.', 'The passphrase must have at least 10 characters.');
+    const r = await call('export', { passphrase, includeServer });
+    if (!r.ok) return failed();
+    const a = el('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = 'remotesoc.socconf';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  },
+}));
+
+// --- Control remoto ---
+
+const M = { VideoConfig: 1, VideoFrame: 2, Input: 3, Clipboard: 4, MonitorInfo: 8, SelectMonitor: 9, SetQuality: 10, VideoPatch: 12, FrameEnd: 13, FrameAck: 14, Ping: 15, Pong: 16, TextFocus: 24 };
+const canvas = $('#canvas'), g = canvas.getContext('2d', { alpha: false }), typing = $('#typing');
+let ws = null, closing = false, gotImage = false, pingTimer = 0;
+
+for (const [q, name] of [[90, T('Alta', 'High')], [70, T('Media', 'Medium')], [50, T('Baja', 'Low')], [30, T('Mínima', 'Minimum')]]) $('#quality').append(new Option(name, q));
+const state = text => { $('#rstate').textContent = text; };
+
+function send(type, ...ints) {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  const b = new DataView(new ArrayBuffer(1 + ints.length * 4));
+  b.setUint8(0, type);
+  ints.forEach((v, i) => b.setInt32(1 + i * 4, v));
+  ws.send(b.buffer);
+}
+const input = (kind, x, y, code, down, wheel) => send(M.Input, kind, x, y, code, down, wheel);
+const key = (code, down) => input(2, 0, 0, code, down ? 1 : 0, 0);
+
+function connect(d) {
+  closing = gotImage = false;
+  canvas.width = 16; canvas.height = 9;
+  $('#rname').textContent = d.alias;
+  $('#remote').hidden = false;
+  $('#screen').hidden = true;
+  $('#quality').value = 70;
+  state(T('Esperando al equipo…', 'Waiting for the computer…'));
+  const socket = ws = new WebSocket(`wss://${location.host}/web/remote/${encodeURIComponent(d.id)}`);
+  socket.binaryType = 'arraybuffer';
+  let queue = Promise.resolve();   // las imágenes se pintan en el orden en que llegan
+  socket.onmessage = e => { queue = queue.then(() => ws === socket ? receive(new DataView(e.data)) : 0).catch(() => { }); };
+  socket.onclose = () => {
+    if (ws !== socket) return;
+    ws = null;
+    clearInterval(pingTimer);
+    if (!closing) queue.then(() => state(gotImage ? T('La sesión ha terminado.', 'The session has ended.')
+      : T('Sin imagen: no lo han aceptado allí o no hay sesión iniciada.', 'No image: it was not accepted there or nobody is signed in.')));
+  };
+  pingTimer = setInterval(() => {
+    if (ws?.readyState !== WebSocket.OPEN) return;
+    const b = new DataView(new ArrayBuffer(9)); b.setUint8(0, M.Ping); b.setFloat64(1, performance.now()); ws.send(b.buffer);
+  }, 1000);
+  resetTyping();
+  if (!touch) typing.focus();
+}
+
+async function receive(v) {
+  const body = new Uint8Array(v.buffer, 1);
+  switch (v.getUint8(0)) {
+    case M.VideoFrame: {
+      const img = await createImageBitmap(new Blob([body.subarray(9)], { type: 'image/jpeg' }));
+      if (canvas.width !== img.width || canvas.height !== img.height) { canvas.width = img.width; canvas.height = img.height; }
+      g.drawImage(img, 0, 0); img.close();
+      if (!gotImage) { gotImage = true; state(''); }
+      break;
+    }
+    case M.VideoPatch: {
+      const img = await createImageBitmap(new Blob([body.subarray(16)], { type: 'image/jpeg' }));
+      g.drawImage(img, v.getInt32(1), v.getInt32(5)); img.close();
+      break;
+    }
+    case M.FrameEnd: send(M.FrameAck, v.getInt32(1)); break;
+    case M.Pong: if (gotImage) state(`${Math.round(performance.now() - v.getFloat64(1))} ms`); break;
+    case M.MonitorInfo: {
+      const n = v.getInt32(1), s = $('#screen');
+      s.replaceChildren(...Array.from({ length: n }, (_, i) => new Option(T('Pantalla ', 'Screen ') + (i + 1), i)));
+      s.value = v.getInt32(5); s.hidden = n < 2;
+      break;
+    }
+    case M.Clipboard: navigator.clipboard?.writeText(new TextDecoder().decode(body)).catch(() => { }); break;
+    case M.TextFocus: if (touch) { if (body[0]) typing.focus(); else typing.blur(); } break;
+  }
+}
+
+function leave() {
+  closing = true;
+  releaseKeys();
+  ws?.close();
+  ws = null;
+  clearInterval(pingTimer);
+  if (document.fullscreenElement) document.exitFullscreen();
+  $('#remote').hidden = true;
+  load();
+}
+$('#leave').addEventListener('click', leave);
+addEventListener('pagehide', () => ws?.close());
+
+const refocus = () => { if (!touch) typing.focus(); };
+$('#screen').addEventListener('change', e => { send(M.SelectMonitor, +e.target.value); refocus(); });
+$('#quality').addEventListener('change', e => {
+  const b = new DataView(new ArrayBuffer(6)); b.setUint8(0, M.SetQuality); b.setInt32(1, +e.target.value);
+  if (ws?.readyState === WebSocket.OPEN) ws.send(b.buffer);
+  refocus();
+});
+$('#cad').addEventListener('click', () => { key(17, 1); key(18, 1); key(46, 1); key(46, 0); key(18, 0); key(17, 0); refocus(); });
+$('#win').addEventListener('click', () => { key(91, 1); key(91, 0); refocus(); });
+$('#keys').addEventListener('click', () => typing.focus());
+$('#full').addEventListener('click', async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else { await $('#remote').requestFullscreen(); navigator.keyboard?.lock?.().catch(() => { }); }   // así Alt+Tab o Esc también van al equipo
+  refocus();
+});
+
+// Ratón y dedo.
+const touch = matchMedia('(pointer: coarse)').matches;
+let pending = null;
+function at(e) {
+  const r = canvas.getBoundingClientRect(), f = (v, size) => Math.max(0, Math.min(65535, Math.round(v * 65535 / Math.max(1, size))));
+  return [f(e.clientX - r.left, r.width), f(e.clientY - r.top, r.height)];
+}
+function moveTo(p) { pending = null; input(0, p[0], p[1], 0, 0, 0); }
+function click(code) { input(1, 0, 0, code, 1, 0); input(1, 0, 0, code, 0, 0); }
+const buttons = { 0: 0, 2: 1, 1: 2 };
+
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
+  const first = pending === null;
+  pending = at(e);
+  if (first) requestAnimationFrame(() => { if (pending) moveTo(pending); });   // uno por fotograma basta
+});
+for (const type of ['pointerdown', 'pointerup']) canvas.addEventListener(type, e => {
+  if (e.pointerType === 'touch' || !(e.button in buttons)) return;
+  e.preventDefault();
+  if (type === 'pointerdown') { canvas.setPointerCapture(e.pointerId); typing.focus(); }
+  moveTo(at(e));
+  input(1, 0, 0, buttons[e.button], type === 'pointerdown' ? 1 : 0, 0);
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+let wheel = 0;
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  wheel -= e.deltaMode === 0 ? e.deltaY * 1.2 : e.deltaY * 40;
+  const steps = Math.trunc(wheel / 120) * 120;
+  if (steps) { input(3, 0, 0, 0, 0, steps); wheel -= steps; }
+}, { passive: false });
+
+// Un toque, clic; mantener, clic derecho; dos dedos, desplazar.
+let tap = null;
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  clearTimeout(tap?.timer);
+  const p = e.touches[0];
+  tap = { p, y: p.clientY, x: p.clientX, two: e.touches.length > 1, done: false };
+  if (tap.two) return;
+  const mine = tap;
+  tap.timer = setTimeout(() => { mine.done = true; moveTo(at(p)); click(1); }, 550);
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!tap) return;
+  const p = e.touches[0];
+  if (tap.two) { const steps = Math.trunc((p.clientY - tap.y) / 30); if (steps) { input(3, 0, 0, 0, 0, steps * 120); tap.y += steps * 30; } }
+  else if (Math.hypot(p.clientX - tap.x, p.clientY - tap.y) > 10) { clearTimeout(tap.timer); tap.done = true; moveTo(at(p)); }
+}, { passive: false });
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (!tap || e.touches.length) return;
+  clearTimeout(tap.timer);
+  if (!tap.two && !tap.done) { moveTo(at(tap.p)); click(0); }
+  tap = null;
+}, { passive: false });
+
+// Teclado: lo que se escribe viaja como texto (vale con cualquier distribución); lo demás, como teclas.
+const mark = '\u200b';   // siempre hay algo que borrar: así un teclado de pantalla avisa del retroceso
+const held = new Set();
+let composing = false;
+function resetTyping() { typing.value = mark; typing.setSelectionRange(1, 1); }
+function releaseKeys() { for (const c of held) key(c, 0); held.clear(); }
+function text(s) {
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\n') { key(13, 1); key(13, 0); } else input(4, 0, 0, s.charCodeAt(i), 1, 0);
+  }
+}
+
+typing.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229 || e.key === 'Dead') return;
+  // AltGr llega como Ctrl+Alt: se suelta el Ctrl y el carácter que salga va como texto.
+  if (e.key === 'AltGraph') { if (held.delete(17)) key(17, 0); return; }
+  const altGr = e.getModifierState('AltGraph');
+  if (e.key.length === 1 && (altGr || !(e.ctrlKey || e.altKey || e.metaKey))) return;   // lo recoge «input»
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return;                  // lo recoge «paste»
+  e.preventDefault();
+  if (e.key === 'F11') { $('#full').click(); return; }
+  held.add(e.keyCode);
+  key(e.keyCode, 1);
+});
+typing.addEventListener('keyup', e => { if (held.delete(e.keyCode)) { e.preventDefault(); key(e.keyCode, 0); } });
+typing.addEventListener('compositionstart', () => { composing = true; });
+typing.addEventListener('compositionend', () => { composing = false; typed(); });
+typing.addEventListener('input', () => { if (!composing) typed(); });
+function typed() {
+  const v = typing.value;
+  if (!v.includes(mark)) { key(8, 1); key(8, 0); }
+  text(v.replaceAll(mark, ''));
+  resetTyping();
+}
+typing.addEventListener('paste', e => {
+  e.preventDefault();
+  const s = e.clipboardData.getData('text/plain');
+  if (s && ws?.readyState === WebSocket.OPEN) {
+    const data = new TextEncoder().encode(s), b = new Uint8Array(1 + data.length);
+    b[0] = M.Clipboard; b.set(data, 1);
+    ws.send(b);
+  }
+  const hadCtrl = held.has(17);
+  setTimeout(() => { if (!hadCtrl) key(17, 1); key(86, 1); key(86, 0); if (!held.has(17)) key(17, 0); }, 150);   // que dé tiempo a llegar el portapapeles
+});
+typing.addEventListener('blur', releaseKeys);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
+
+load().then(() => { if ($('#devices').hidden) showLogin(); });

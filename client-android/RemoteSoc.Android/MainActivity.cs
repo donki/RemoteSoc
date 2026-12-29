@@ -20,6 +20,7 @@ public class MainActivity : Activity
     private TextView _status = null!;
     private TextView _empty = null!;
     private ListView _list = null!;
+    private AndroidX.SwipeRefreshLayout.Widget.SwipeRefreshLayout _pull = null!;
 
     private AndroidConfig _cfg = null!;
     private RemoteSocApiClient? _api;
@@ -45,6 +46,9 @@ public class MainActivity : Activity
         var refresh = AndroidTheme.IconButton(this, Resource.Drawable.ic_refresh, S.T("Actualizar la lista", "Refresh list"), Color.White);
         refresh.Click += (_, _) => _ = RefreshAsync();
         bar.AddView(refresh);
+        var keys = AndroidTheme.IconButton(this, Resource.Drawable.ic_key, S.T("Contraseñas de los equipos", "Passwords of the computers"), Color.White);
+        keys.Click += (_, _) => ShowPasswords();
+        bar.AddView(keys);
         var settings = AndroidTheme.IconButton(this, Resource.Drawable.ic_quality, S.T("Ajustes", "Settings"), Color.White);
         settings.Click += (_, _) => ShowSettings();
         bar.AddView(settings);
@@ -62,8 +66,12 @@ public class MainActivity : Activity
 
         _list = new ListView(this) { Divider = null, DividerHeight = 0 };
         _list.ItemClick += OnDeviceClick;
-        _list.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f);
-        root.AddView(_list);
+        _pull = new(this);
+        _pull.SetColorSchemeColors(AndroidTheme.PrimaryText(this).ToArgb());
+        _pull.SetProgressBackgroundColorSchemeColor(AndroidTheme.Surface(this).ToArgb());
+        _pull.Refresh += (_, _) => _ = RefreshAsync();
+        _pull.AddView(_list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        root.AddView(_pull, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
         SetContentView(root);
         if (ServerAddresses.Parse(_cfg.Server).Count == 0) { ShowSettings(); return; }
@@ -85,9 +93,8 @@ public class MainActivity : Activity
 
     // --- Autoactualización ---
     //
-    // Al arrancar, consulta la versión del servidor por HTTPS; si es más nueva, descarga el APK
-    // (también por HTTPS, aceptando el cert autofirmado), respetando el rollout escalonado y
-    // verificando el SHA-256, y lo ofrece a instalar por el sistema (el usuario confirma).
+    // Al arrancar busca una versión más nueva, en el servidor y en GitHub; comprobada la firma, el sistema
+    // pregunta al usuario si la instala.
     private async Task CheckForUpdateAsync()
     {
         try
@@ -99,19 +106,13 @@ public class MainActivity : Activity
             using var http = CreateHttp();
             var upd = new UpdateClient(new RemoteSocApiClient(http), "android");
 
-            var m = await upd.CheckAsync();
-            if (m is null || !m.UpdateAvailable || string.IsNullOrEmpty(m.Sha256)) return;
-
             var dir = new Java.IO.File(GetExternalFilesDir(null), "updates");
             dir.Mkdirs();
             var dest = new Java.IO.File(dir, "RemoteSoc-update.apk").AbsolutePath;
 
-            RunOnUiThread(() =>
-                Toast.MakeText(this, S.T("Descargando la actualización v", "Downloading update v") + m.LatestVersion + "…", ToastLength.Short)?.Show());
-
-            // DownloadWithRolloutAsync espera ranura (con jitter) y verifica el SHA-256.
-            if (await upd.DownloadWithRolloutAsync(m, dest, seed))
-                RunOnUiThread(() => InstallApk(dest));
+            var version = await upd.FetchAsync(dest, seed, v => RunOnUiThread(() =>
+                Toast.MakeText(this, S.T("Descargando la actualización v", "Downloading update v") + v + "…", ToastLength.Short)?.Show()));
+            if (version is not null) RunOnUiThread(() => InstallApk(dest));
         }
         catch (Exception ex) { global::Android.Util.Log.Warn("RemoteSoc", $"Sin comprobar actualizaciones: {ex.Message}"); /* se reintenta en el próximo arranque */ }
     }
@@ -198,6 +199,7 @@ public class MainActivity : Activity
                 if (v.TryGetValue(name, out var text)) box.Text = text;
             passwords = AndroidConfig.ParsePasswords(clip.PrimaryClip?.GetItemAt(0)?.CoerceToText(this));
         });
+        dialog.Extra(Resource.Drawable.ic_download, S.T("Importar un archivo", "Import a file"), () => { dialog.Close(); PickFile(); });
         dialog.Show(S.T("Guardar", "Save"), () =>
         {
             if (ServerAddresses.Parse(server.Text).Count == 0) { server.Error = S.T("Escríbelo como https://IP:puerto", "Write it as https://IP:port"); server.RequestFocus(); return false; }
@@ -244,6 +246,88 @@ public class MainActivity : Activity
             global::Android.Util.Log.Warn("RemoteSoc", $"Sin lista de equipos: {ex}");
             _api = null;
             _status.Text = Explain(ex);
+        }
+        finally { _pull.Refreshing = false; }
+    }
+
+    // --- Contraseñas de los equipos: del servidor o de un archivo exportado en su web ---
+
+    private const int PickExport = 7;
+
+    private void ShowPasswords()
+    {
+        var dialog = new SocDialog(this, S.T("Contraseñas de los equipos", "Passwords of the computers"));
+        dialog.AddAction(Resource.Drawable.ic_download, S.T("Traer las del servidor", "Get them from the server"), () => _ = FetchPasswordsAsync());
+        dialog.AddAction(Resource.Drawable.ic_paste, S.T("Importar un archivo", "Import a file"), PickFile);
+        dialog.Show(S.T("Cerrar", "Close"), () => true, cancel: false);
+    }
+
+    private async Task FetchPasswordsAsync()
+    {
+        try
+        {
+            if (_api is null) await RefreshAsync();
+            if (_api is null) return;   // RefreshAsync ya ha dicho por qué
+            Import(new ConfigExport { DevicePasswords = await _api.ListPasswordsAsync() });
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("RemoteSoc", $"Sin contraseñas: {ex}");
+            _status.Text = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
+                ? S.T("Ese servidor tiene una versión que no reparte las contraseñas. Actualízalo.", "That server has a version that does not hand out the passwords. Update it.") : Explain(ex);
+        }
+    }
+
+    private void Import(ConfigExport from)
+    {
+        _cfg.Import(this, from);
+        int n = from.DevicePasswords.Count;
+        Toast.MakeText(this, n == 0 ? S.T("No había ninguna contraseña.", "There was no password.")
+            : S.T($"Equipos con la contraseña puesta: {n}", $"Computers with their password set: {n}"), ToastLength.Long)?.Show();
+        if (from.HasServer()) { _api = null; _ = RefreshAsync(); }
+    }
+
+    private void PickFile()
+    {
+        var pick = new global::Android.Content.Intent(global::Android.Content.Intent.ActionOpenDocument);
+        pick.AddCategory(global::Android.Content.Intent.CategoryOpenable);
+        pick.SetType("*/*");
+        StartActivityForResult(pick, PickExport);
+    }
+
+    protected override async void OnActivityResult(int requestCode, Result resultCode, global::Android.Content.Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode != PickExport || resultCode != Result.Ok || data?.Data is not { } uri) return;
+        string text;
+        try
+        {
+            using var reader = new StreamReader(ContentResolver!.OpenInputStream(uri)!);
+            var buffer = new char[1024 * 1024];   // un archivo exportado ocupa unos pocos KB
+            text = new string(buffer, 0, await reader.ReadBlockAsync(buffer));
+        }
+        catch (Exception ex) when (ex is IOException or Java.IO.IOException or Java.Lang.SecurityException)
+        {
+            Toast.MakeText(this, S.T("No se puede leer ese archivo.", "That file cannot be read."), ToastLength.Long)?.Show();
+            return;
+        }
+        var dialog = new SocDialog(this, S.T("Importar contraseñas", "Import passwords"));
+        var phrase = AddField(dialog.Body, S.T("Frase con la que se cifró el archivo", "Passphrase the file was encrypted with"), "", secret: true);
+        dialog.Show(S.T("Importar", "Import"), () => { _ = OpenExportAsync(dialog, phrase, text); return false; });
+    }
+
+    private async Task OpenExportAsync(SocDialog dialog, EditText phrase, string text)
+    {
+        try
+        {
+            var typed = phrase.Text!;
+            var export = await Task.Run(() => ConfigExport.Open(text, typed));
+            dialog.Close();
+            Import(export);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            phrase.Error = S.T("No es la frase de ese archivo, o no es un archivo exportado por RemoteSoc", "Not the passphrase of that file, or not a file exported by RemoteSoc");
         }
     }
 

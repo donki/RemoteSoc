@@ -146,6 +146,24 @@ public sealed class ClientConfig
     /// <summary>Contraseña de conexión al azar (unos 93 bits), sin letras ni cifras que se confundan al copiarla a mano.</summary>
     internal static string NewPassword() => RandomNumberGenerator.GetString("abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789", 16);
 
+    /// <summary>¿Se comprueba que el servidor es el que dice ser? Si no, no se le da la contraseña de este equipo.</summary>
+    internal bool ChecksServer => ServerCertSha256.Length > 0 || !AcceptSelfSignedCerts;
+
+    /// <summary>Toma lo de un archivo exportado (o lo que da el servidor) y guarda. Devuelve cuántos equipos trae, sin
+    /// contar este. La dirección del servidor solo se pone si no hay: la de aquí puede tener varias.</summary>
+    internal int Import(Client.ConfigExport from)
+    {
+        if (from.HasServer())
+        {
+            if (Client.ServerAddresses.Parse(Server).Count == 0) Server = from.Server;
+            (AccessKey, ServerCertSha256, ApiUser, ApiPassword) = (from.AccessKey, from.ServerCertSha256, from.ApiUser, from.ApiPassword);
+        }
+        var others = from.DevicePasswords.Where(p => p.Key != DeviceId).ToList();
+        foreach (var (id, password) in others) DevicePasswords[id] = password;
+        Save();
+        return others.Count;
+    }
+
     /// <summary>Lo que necesita el servicio de Windows, y nada más (ni la nube ni los túneles del gestor). Claves en claro.</summary>
     internal ClientConfig ForService()
     {

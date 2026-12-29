@@ -12,7 +12,7 @@ namespace RemoteSocServer;
 /// </summary>
 public sealed class UpdateService
 {
-    private sealed record Artifact(string Version, string Path, string FileName, long Size, string Sha256, DateTime Stamp);
+    private sealed record Artifact(string Version, string Path, string FileName, long Size, string Sha256, string Signature, DateTime Stamp);
 
     private readonly string _dir;
     private readonly SemaphoreSlim _slots;
@@ -58,7 +58,7 @@ public sealed class UpdateService
         bool newer = AppVersion.IsNewer(art.Version, clientVersion);
         bool allowed = newer && _slots.CurrentCount > 0;
         return new UpdateManifest(platform, art.Version, newer, allowed, art.Size, art.Sha256,
-            art.FileName, RetryAfterSeconds);
+            art.FileName, RetryAfterSeconds, art.Signature);
     }
 
     /// <summary>Ruta y nombre del artefacto a descargar, o null si no existe.</summary>
@@ -90,7 +90,9 @@ public sealed class UpdateService
             var verFile = Path.Combine(_dir, platform, "version.txt");
             var version = File.Exists(verFile) ? File.ReadAllText(verFile).Trim() : AppVersion.Current;
             string sha = ComputeSha256(file);
-            var art = new Artifact(version, file, FileFor(platform), fi.Length, sha, fi.LastWriteTimeUtc);
+            var sigFile = Path.Combine(_dir, platform, PackagePublisher.SignatureFile);
+            var signature = File.Exists(sigFile) ? File.ReadAllText(sigFile).Trim() : "";
+            var art = new Artifact(version, file, FileFor(platform), fi.Length, sha, signature, fi.LastWriteTimeUtc);
             _cache[platform] = art;
             _log.LogInformation("Artefacto de actualización {Platform} v{Version} ({Size} bytes, sha256 {Sha8}…)",
                 platform, version, fi.Length, sha.Length >= 8 ? sha[..8] : sha);

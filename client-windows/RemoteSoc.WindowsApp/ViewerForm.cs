@@ -117,14 +117,14 @@ public sealed class ViewerForm : ChromeForm
         {
             await Task.Run(() => _viewer.RunAsync(_relay.Stream, _cts.Token));
             // El bucle terminó solo = el extremo remoto cerró la sesión.
-            if (!_closing) SetState(_remoteW == 0 ? L.T("● El equipo remoto no ha aceptado el control") : L.T("● El equipo remoto cerró la sesión"), Theme.HeaderWarning);
+            if (!_closing) SetState(_remoteW == 0 ? L.T("● Sin imagen: no lo han aceptado allí o no hay sesión iniciada") : L.T("● El equipo remoto cerró la sesión"), Theme.HeaderWarning);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (!_closing)
         {
             FileLog.Warn("La sesión se ha cortado", ex);
             // Sin haber recibido imagen: han pulsado Denegar o nadie ha contestado a la petición.
-            if (_remoteW == 0) SetState(L.T("● El equipo remoto no ha aceptado el control"), Theme.HeaderWarning);
+            if (_remoteW == 0) SetState(L.T("● Sin imagen: no lo han aceptado allí o no hay sesión iniciada"), Theme.HeaderWarning);
             else SetState(L.T("● La sesión se ha cortado"), Theme.HeaderBad);
         }
         catch (Exception) { /* cierre local en curso */ }

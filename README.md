@@ -18,7 +18,19 @@ Cambios en [CHANGELOG.md](CHANGELOG.md); paquetes en las releases del repositori
    primera que contesta y se vuelve a las anteriores en cuanto contestan. En Android se puede pegar la
    configuración entera.
 
-Los clientes se actualizan solos con lo que el servidor tenga en `updates\`.
+Los clientes se actualizan solos: miran primero lo que el servidor tenga en `updates\` y, si no hay nada nuevo, la última
+release de este repositorio. Solo instalan paquetes con la firma de publicación.
+
+## Web de gestión
+
+En `https://<servidor>:<puerto de la API>/`, con el usuario y la contraseña de gestión: equipos conectados, grupos, ver la
+contraseña de un equipo, exportarlas todas y controlar un equipo desde el navegador (imagen, ratón, teclado y portapapeles; sin
+archivos ni túneles). El navegador avisará de que el certificado es autofirmado: su huella es la que escribe `install-service.ps1`.
+
+- Solo contesta a la red local y a la VPN. Para abrirla a Internet, `"Web": { "Internet": true }` en
+  `remotesoc-server-config.json`; para apagarla, `"Enabled": false`.
+- Lo exportado sale cifrado (Argon2id y AES-256-GCM) con una frase de al menos 10 caracteres. Se importa con el botón de la
+  llave del gestor o de Android, que también traen las contraseñas directamente del servidor.
 
 ## Controlar un equipo sin sesión iniciada
 
@@ -45,8 +57,10 @@ Windows.
 
 - Todo va cifrado: la API por HTTPS y cada sesión con su propio TLS de extremo a extremo entre los dos equipos (el
   relay solo ve bytes cifrados). Se comprueba la huella de los dos certificados.
-- Hacen falta tres cosas para controlar un equipo: la clave de acceso del servidor, el usuario de gestión y la
-  contraseña de conexión del equipo. Tras varios intentos con claves malas, el servidor deja de contestar cinco minutos.
+- Excepción: al controlar desde la web, quien habla con el equipo es el servidor, así que la imagen pasa por él descifrada.
+- Desde un programa hacen falta la clave de acceso del servidor, el usuario de gestión y la contraseña de conexión del
+  equipo. En la web basta el usuario de gestión, que también puede ver esas contraseñas: que la suya sea larga. El servidor las
+  tiene solo en memoria, mientras el equipo está conectado. Tras varios intentos con claves malas, el servidor deja de contestar cinco minutos.
 - Las claves se guardan cifradas con la cuenta de Windows. Los servicios del servidor corren con una cuenta sin
   privilegios. El del remoto necesita la del sistema para llegar a la pantalla de inicio de sesión: es opcional, no enseña
   ventanas manejables y todo lo suyo está en una carpeta donde solo escribe un administrador.
@@ -60,12 +74,15 @@ pwsh packaging/build-dist.ps1 -PrivateConfig C:\ruta\claves.json # listos para u
 pwsh packaging/publish-update.ps1 -Config claves.json -SigningKey firma.pem   # publica lo compilado en el servidor
 ```
 
+Para una release: `pwsh packaging/make-release.ps1 -SigningKey firma.pem` deja en `build\release` los paquetes y el
+`update.json` que leen los clientes.
+
 La clave pública de la firma está en `src/RemoteSoc.Protocol/PackageSignature.cs`; la privada, nunca en el repositorio.
 
 ## Pruebas
 
-A 2026-12-29: **237 pruebas**, todas correctas (235 en una pasada normal; dos necesitan el relay compilado y corren
-con `REMOTESOC_E2E_RELAY=1`: el paso de bytes y una sesión completa con imagen). El banco tarda **unos 6 s**
+A 2026-12-29: **277 pruebas**, todas correctas (274 en una pasada normal; tres necesitan el relay compilado y corren
+con `REMOTESOC_E2E_RELAY=1`). El banco tarda **unos 13 s**
 (`dotnet test --no-build`; 12 s con cobertura).
 
 - Cobertura sobre toda la app: **57,9 %** (2328 de 4018 líneas ejecutables de C#). Falta sobre todo el

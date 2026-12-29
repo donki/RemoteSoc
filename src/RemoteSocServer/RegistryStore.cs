@@ -21,7 +21,8 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
         string Group,
         string Kind,
         string Address,
-        DateTimeOffset LastSeen);
+        DateTimeOffset LastSeen,
+        string ConnectionPassword);
 
     private readonly ConcurrentDictionary<string, DeviceRecord> _devices = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<(SessionTicket Ticket, DateTimeOffset At)>> _pendingByDevice = new();
@@ -67,6 +68,8 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
         return true;
     }
 
+    public void Logout(string? token) { if (token is not null) _apiTokens.TryRemove(token, out _); }
+
     /// <summary>La clave de acceso es correcta, o el servidor no pide ninguna.</summary>
     public bool IsAccessKeyValid(string? key) =>
         config["Server:AccessKey"] is not { Length: > 0 } expected || SameText(key, expected);
@@ -78,8 +81,15 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
         _devices[req.DeviceId] = new DeviceRecord(
             req.DeviceId, req.Alias, req.ConnectionPasswordHash, req.PublicKey,
             req.Group ?? "", string.IsNullOrWhiteSpace(req.Kind) ? ClientKind.Remote : req.Kind,
-            address ?? "", clock.GetUtcNow());
+            address ?? "", clock.GetUtcNow(),
+            // Solo en memoria y solo si es la del hash: exportar otra no serviría de nada.
+            SameText(HashPassword(req.ConnectionPassword ?? ""), req.ConnectionPasswordHash) ? req.ConnectionPassword! : "");
     }
+
+    /// <summary>Las contraseñas de los equipos conectados que las han dado a conocer, por identificador.</summary>
+    public Dictionary<string, string> Passwords() => ListOnline()
+        .Select(d => (d.DeviceId, Password: _devices.TryGetValue(d.DeviceId, out var r) ? r.ConnectionPassword : ""))
+        .Where(d => d.Password.Length > 0).ToDictionary(d => d.DeviceId, d => d.Password);
 
     /// <summary>Reasigna (o limpia, con grupo vacío) el grupo de un dispositivo. Solo gestores.
     /// Devuelve false si el dispositivo no está registrado.</summary>
@@ -129,8 +139,17 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
     public SessionTicket? CreateSession(CreateSessionRequest req)
     {
         if (!_devices.TryGetValue(req.ToDeviceId, out var target)) return null;
-        if (!SameText(HashPassword(req.ConnectionPassword), target.ConnectionPasswordHash)) return null;
+        return SameText(HashPassword(req.ConnectionPassword), target.ConnectionPasswordHash) ? NewSession(req, target) : null;
+    }
 
+    /// <summary>Sesión de control pedida desde la web del servidor, donde ya se ha entrado con la cuenta de
+    /// gestión, que puede ver las contraseñas: no hace falta volver a dar la del equipo.</summary>
+    public SessionTicket? CreateWebSession(string from, string deviceId) =>
+        ListOnline().Any(d => d.DeviceId == deviceId && d.Kind != ClientKind.Gateway) && _devices.TryGetValue(deviceId, out var target)
+            ? NewSession(new CreateSessionRequest(from, deviceId, ""), target) : null;
+
+    private SessionTicket NewSession(CreateSessionRequest req, DeviceRecord target)
+    {
         var sessionId = RandomToken(12);
         var relayTokenHex = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(RelayProtocol.TokenSize));
 

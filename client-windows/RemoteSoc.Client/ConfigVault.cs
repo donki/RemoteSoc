@@ -3,14 +3,14 @@ using System.Text;
 using System.Text.Json;
 using Konscious.Security.Cryptography;
 
-namespace RemoteSoc.WindowsApp;
+namespace RemoteSoc.Client;
 
 /// <summary>
-/// Cifrado de la configuración que se guarda en la nube, igual que la bóveda de sOC Credentials: clave
+/// Cifrado de la configuración que se guarda en la nube o se exporta a un fichero, igual que la bóveda de sOC Credentials: clave
 /// por Argon2id (3 pasadas, 64 MB, 2 hilos) sobre una frase que solo sabe el usuario y AES-256-GCM. Ni
 /// Google ni Microsoft pueden leerla. Los parámetros van en la cabecera, autenticada con el contenido.
 /// </summary>
-internal static class ConfigVault
+public static class ConfigVault
 {
     private const string Magic = "socconf1";
     private sealed record Header(string Salt, int Iterations, int MemoryKb, int Parallelism);
@@ -50,5 +50,31 @@ internal static class ConfigVault
         using var argon = new Argon2id(Encoding.UTF8.GetBytes(passphrase))
         { Salt = Convert.FromBase64String(h.Salt), Iterations = h.Iterations, MemorySize = h.MemoryKb, DegreeOfParallelism = h.Parallelism };
         return argon.GetBytes(32);
+    }
+}
+
+/// <summary>
+/// Lo que exporta la web del servidor y se importa en los clientes: las contraseñas de los equipos y, si se
+/// pide, los datos para llegar al servidor. Siempre cifrado con una frase (<see cref="ConfigVault"/>).
+/// </summary>
+public sealed class ConfigExport
+{
+    public string Server { get; set; } = "";
+    public string AccessKey { get; set; } = "";
+    public string ServerCertSha256 { get; set; } = "";
+    public string ApiUser { get; set; } = "";
+    public string ApiPassword { get; set; } = "";
+    public Dictionary<string, string> DevicePasswords { get; set; } = [];
+
+    /// <summary>¿Trae también los datos del servidor?</summary>
+    public bool HasServer() => Server.Length > 0;
+
+    public string Encrypt(string passphrase) => ConfigVault.Encrypt(JsonSerializer.Serialize(this), passphrase);
+
+    /// <exception cref="CryptographicException">La frase no es la buena o el fichero no es de RemoteSoc.</exception>
+    public static ConfigExport Open(string stored, string passphrase)
+    {
+        try { return JsonSerializer.Deserialize<ConfigExport>(ConfigVault.Decrypt(stored, passphrase)) ?? throw new CryptographicException(); }
+        catch (JsonException ex) { throw new CryptographicException("El fichero no es una configuración de RemoteSoc.", ex); }
     }
 }

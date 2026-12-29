@@ -8,7 +8,9 @@
   </ItemGroup>
   <ItemGroup>
     <!-- FileProvider para entregar el APK descargado al instalador del sistema (API 24+). -->
-    <PackageReference Include="Xamarin.AndroidX.Core" Version="1.17.0" />
+    <PackageReference Include="Xamarin.AndroidX.Core" Version="1.17.0.1" />
+    <!-- Tirar de la lista hacia abajo para actualizarla. -->
+    <PackageReference Include="Xamarin.AndroidX.SwipeRefreshLayout" Version="1.2.0.1" />
   </ItemGroup>
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
@@ -17,8 +19,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.socratic.rsoc</ApplicationId>
-    <ApplicationVersion>26122912</ApplicationVersion>
-    <ApplicationDisplayVersion>2026.12.29.12</ApplicationDisplayVersion>
+    <ApplicationVersion>26122913</ApplicationVersion>
+    <ApplicationDisplayVersion>2026.12.29.13</ApplicationDisplayVersion>
     <!-- Los mensajes con el servidor se leen por reflexión: se recorta .NET, no nuestro código. -->
     <TrimMode>partial</TrimMode>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>

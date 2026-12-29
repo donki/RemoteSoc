@@ -33,8 +33,9 @@ public static class SessionMode
 
 /// <summary>
 /// Alta/refresco de un dispositivo. El dispositivo se anuncia como disponible y fija su
-/// contraseña de conexión permanente (para control desatendido). Se envía un hash, nunca
-/// la contraseña en claro. <paramref name="Group"/> es el grupo que el propio equipo declara
+/// contraseña de conexión permanente (para control desatendido). Para comprobarla basta su hash; la
+/// contraseña misma (<paramref name="ConnectionPassword"/>) solo la manda un cliente que ha comprobado el
+/// certificado del servidor, para que los gestores puedan pedirla o exportarla. <paramref name="Group"/> es el grupo que el propio equipo declara
 /// (el gestor puede reasignarlo); <paramref name="Kind"/> distingue gestor de remoto.
 /// </summary>
 public record RegisterRequest(
@@ -43,7 +44,8 @@ public record RegisterRequest(
     string ConnectionPasswordHash,
     string PublicKey,
     string Group = "",
-    string Kind = ClientKind.Remote);
+    string Kind = ClientKind.Remote,
+    string ConnectionPassword = "");
 
 /// <summary>Entrada de la lista de dispositivos (solo online). Solo la reciben los gestores.
 /// <paramref name="Address"/> es la IP de origen vista por el servidor (útil para Escritorio
@@ -100,4 +102,5 @@ public record UpdateManifest(
     long Size,              // tamaño del artefacto en bytes
     string Sha256,          // hash para verificar la descarga
     string FileName,        // nombre sugerido del fichero (p.ej. RemoteSocClient.zip / RemoteSoc.apk)
-    int RetryAfterSeconds); // si no se permite, reintentar pasados ~N s (con jitter en el cliente)
+    int RetryAfterSeconds,  // si no se permite, reintentar pasados ~N s (con jitter en el cliente)
+    string Signature = ""); // firma del paquete (PackageSignature): sin una buena, el cliente no lo instala

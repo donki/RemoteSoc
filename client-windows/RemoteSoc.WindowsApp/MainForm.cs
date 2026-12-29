@@ -114,7 +114,15 @@ public sealed class MainForm : ChromeForm
         _connectBtn.Margin = Padding.Empty;
         _tunnelBtn = new SocButton(SocMenu.GlyphTunnel, kind: ButtonKind.Outline, tip: L.T("Túneles…")) { Name = "Tunnels", Margin = new Padding(8, 0, 0, 0) };
         _tunnelBtn.Click += (_, _) => OpenTunnels();
-        actions.Controls.AddRange([_connectBtn, _rdpBtn, _tunnelBtn, _moveBtn]);
+        var keysBtn = new SocButton(SocMenu.GlyphKey, kind: ButtonKind.Outline, tip: L.T("Contraseñas de los equipos…")) { Name = "Passwords", Margin = new Padding(8, 0, 0, 0) };
+        keysBtn.Click += (_, _) =>
+        {
+            var menu = SocMenu.Create();
+            menu.Items.Add(SocMenu.Item(L.T("Traer las del servidor"), Glyphs.Download, async (_, _) => await FetchPasswordsAsync()));
+            menu.Items.Add(SocMenu.Item(L.T("Importar un archivo…"), SocMenu.GlyphOpen, async (_, _) => await ImportFileAsync()));
+            menu.Show(keysBtn, new Point(0, keysBtn.Height));
+        };
+        actions.Controls.AddRange([_connectBtn, _rdpBtn, _tunnelBtn, _moveBtn, keysBtn]);
 
         // Este equipo: quién lo controla, enviarle un archivo y pedir confirmación.
         var mine = new Card { Dock = DockStyle.Bottom, Height = 92, Padding = new Padding(14, 8, 10, 8) };
@@ -333,13 +341,18 @@ public sealed class MainForm : ChromeForm
         {
             Group = _cfg.Group,
             Kind = ClientKind.Manager,
+            SharePassword = _cfg.ChecksServer,
             RelayHostOverride = string.IsNullOrWhiteSpace(_cfg.RelayHost) ? null : _cfg.RelayHost,
             RelayPortOverride = _cfg.RelayPort,
         };
         agent.SessionAccepted += OnSessionAcceptedAsync;
         if (!UiHooks.ServiceInstalled()) _ = Task.Run(() => agent.RunAsync(_cts.Token));   // si está el servicio, ya lo ofrece él
 
-        _ = Task.Run(() => UpdateLoopAsync(_cts.Token));
+        _ = Task.Run(() => UpdateLoopAsync(_api, _cfg.DeviceId, v => ShowHint(L.T("Actualización disponible (v{0}). Descargando…", v)), package =>
+        {
+            WindowsUpdater.InstallAndRestart(package);
+            if (IsHandleCreated) BeginInvoke(() => { _reallyExit = true; Close(); });
+        }, _cts.Token));
 
         _timer.Start();
         await TickAsync();
@@ -434,49 +447,6 @@ public sealed class MainForm : ChromeForm
     private void ShowHint(string text)
     {
         if (IsHandleCreated) BeginInvoke(() => _hint.Text = text);
-    }
-
-    // --- Autoactualización ---
-    //
-    // Al conectar, consulta la versión del servidor; si es más nueva, descarga (respetando el
-    // rollout escalonado del servidor) y se reinstala. El jitter inicial y la semilla por
-    // dispositivo reparten las consultas/descargas en el tiempo para no saturar al servidor.
-    private async Task UpdateLoopAsync(CancellationToken ct)
-    {
-        if (_api is null) return;
-        int seed = _cfg.DeviceId.GetHashCode();
-        var rnd = new Random(seed);
-        try { await Task.Delay(TimeSpan.FromSeconds(15 + rnd.Next(0, 90)), ct); } catch { return; }
-
-        while (!ct.IsCancellationRequested)
-        {
-            TimeSpan nextWait = TimeSpan.FromHours(6);
-            try
-            {
-                var upd = new UpdateClient(_api, "windows");
-                var m = await upd.CheckAsync(ct);
-                if (m is { UpdateAvailable: true } && !string.IsNullOrEmpty(m.Sha256))
-                {
-                    FileLog.Info($"Actualización disponible v{m.LatestVersion}; descargando…");
-                    ShowHint(L.T("Actualización disponible (v{0}). Descargando…", m.LatestVersion));
-                    var dir = Path.Combine(Path.GetTempPath(), "remotesoc_update");
-                    Directory.CreateDirectory(dir);
-                    var dest = Path.Combine(dir, m.FileName);
-                    if (await upd.DownloadWithRolloutAsync(m, dest, seed, ct: ct))
-                    {
-                        FileLog.Info($"Instalando actualización v{m.LatestVersion} y reiniciando");
-                        ShowHint(L.T("Instalando la actualización v{0}…", m.LatestVersion));
-                        WindowsUpdater.InstallAndRestart(dest);
-                        if (IsHandleCreated) BeginInvoke(() => { _reallyExit = true; Close(); });
-                        return;
-                    }
-                }
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception ex) { nextWait = TimeSpan.FromMinutes(30); FileLog.Warn("Fallo en la comprobación/descarga de actualización", ex); } // reintenta antes
-
-            try { await Task.Delay(nextWait, ct); } catch { return; }
-        }
     }
 
     // --- Bandeja del sistema, confirmación de acceso y arranque con Windows ---
@@ -618,6 +588,46 @@ public sealed class MainForm : ChromeForm
         if (AskPassword(target, known ?? "") is { } pwd) await OpenSessionAsync(target, pwd, retry: false);
     }
 
+    // --- Contraseñas de los equipos: del servidor o de un archivo exportado en su web ---
+
+    internal async Task FetchPasswordsAsync()
+    {
+        try
+        {
+            if (_api is null || !_loggedIn) throw new HttpRequestException("Sin conexión con el servidor");
+            Imported(_cfg.Import(new ConfigExport { DevicePasswords = await _api.ListPasswordsAsync(_cts.Token) }));
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            FileLog.Warn("No se han podido traer las contraseñas", ex);
+            UiHooks.Message(ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
+                ? L.T("Ese servidor tiene una versión que no reparte las contraseñas. Actualízalo.") : LoginError(ex), "RemoteSoc", MessageBoxIcon.Warning);
+        }
+    }
+
+    internal async Task ImportFileAsync()
+    {
+        if (UiHooks.PickFiles(this, L.T("Importar las contraseñas exportadas en la web del servidor")) is not [var path, ..]) return;
+        if (InputBox.Show(L.T("Importar contraseñas"), L.T("Frase con la que se cifró el archivo")) is not { } phrase) return;
+        try
+        {
+            if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new System.Security.Cryptography.CryptographicException("Demasiado grande");
+            var text = await File.ReadAllTextAsync(path, _cts.Token);
+            var export = await Task.Run(() => ConfigExport.Open(text, phrase));
+            Imported(_cfg.Import(export));
+            if (export.HasServer()) Restart(() => { _reallyExit = true; Close(); });
+        }
+        catch (System.Security.Cryptography.CryptographicException) { UiHooks.Message(L.T("La frase no es la de ese archivo, o no es un archivo exportado por RemoteSoc."), "RemoteSoc", MessageBoxIcon.Warning); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { FileLog.Warn("No se puede leer el archivo", ex); UiHooks.Message(L.T("No se puede leer ese archivo."), "RemoteSoc", MessageBoxIcon.Warning); }
+    }
+
+    private static void Imported(int count)
+    {
+        FileLog.Info($"Contraseñas de {count} equipos importadas");
+        UiHooks.Message(count == 0 ? L.T("No había ninguna contraseña de otro equipo.") : L.T("Equipos con la contraseña puesta: {0}. Ya se pueden controlar sin escribirla.", count), "RemoteSoc", MessageBoxIcon.Information);
+    }
+
     private static string? AskPassword(DeviceInfo d, string known) =>
         InputBox.Show(L.T("Conectar con «{0}»", d.Alias), L.T("Contraseña de conexión"), known);
 
@@ -627,7 +637,7 @@ public sealed class MainForm : ChromeForm
         try
         {
             FileLog.Info($"Conectando (RemoteSoc) a '{target.Alias}' ({target.DeviceId})…");
-            var ticket = await _api.CreateSessionAsync(_cfg.DeviceId, target.DeviceId, pwd, _cts.Token);
+            var ticket = await _api!.CreateSessionAsync(_cfg.DeviceId, target.DeviceId, pwd, _cts.Token);
             var relay = await RelayConnection.OpenAsync(ticket, _cts.Token);
             _cfg.DevicePasswords[target.DeviceId] = pwd;
             _cfg.Save();

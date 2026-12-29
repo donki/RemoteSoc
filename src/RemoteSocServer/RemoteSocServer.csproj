@@ -14,6 +14,12 @@
     </None>
   </ItemGroup>
 
+  <!-- La web de gestión va dentro del ejecutable. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Web\*" LogicalName="web/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\client-android\RemoteSoc.Android\Resources\mipmap-xhdpi\appicon.png" LogicalName="web/icon.png" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

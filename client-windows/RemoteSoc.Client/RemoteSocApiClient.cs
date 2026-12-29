@@ -16,12 +16,13 @@ public sealed class RemoteSocApiClient(HttpClient http)
     private string? _apiToken;
     private (string User, string Password)? _login;
 
-    /// <summary>Alta/refresco del dispositivo (lado agente). Declara su grupo y tipo de cliente.</summary>
+    /// <summary>Alta/refresco del dispositivo (lado agente). Declara su grupo y tipo de cliente. Con
+    /// <paramref name="sharePassword"/> da a conocer su contraseña a los gestores.</summary>
     public async Task RegisterAsync(string deviceId, string alias, string connectionPassword,
-        string publicKey, string group = "", string kind = ClientKind.Remote, CancellationToken ct = default)
+        string publicKey, string group = "", string kind = ClientKind.Remote, CancellationToken ct = default, bool sharePassword = false)
     {
         var req = new RegisterRequest(deviceId, alias,
-            HashPassword(connectionPassword), publicKey, group, kind);
+            HashPassword(connectionPassword), publicKey, group, kind, sharePassword ? connectionPassword : "");
         var resp = await http.PostAsJsonAsync("/api/devices/register", req, Json, ct);
         resp.EnsureSuccessStatusCode();
     }
@@ -62,6 +63,13 @@ public sealed class RemoteSocApiClient(HttpClient http)
     {
         var resp = await AuthorizedAsync(() => http.GetAsync("/api/devices", ct), ct);
         return await resp.Content.ReadFromJsonAsync<List<DeviceInfo>>(Json, ct) ?? [];
+    }
+
+    /// <summary>Las contraseñas de los equipos conectados que las dan a conocer (requiere login previo).</summary>
+    public async Task<Dictionary<string, string>> ListPasswordsAsync(CancellationToken ct = default)
+    {
+        var resp = await AuthorizedAsync(() => http.GetAsync("/api/passwords", ct), ct);
+        return await resp.Content.ReadFromJsonAsync<Dictionary<string, string>>(Json, ct) ?? [];
     }
 
     /// <summary>Reasigna el grupo de un dispositivo (lado gestor). Requiere login. Grupo vacío = sin grupo.</summary>

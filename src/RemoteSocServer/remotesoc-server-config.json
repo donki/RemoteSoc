@@ -21,6 +21,12 @@
     "PeerTimeoutSecs": 300
   },
 
+  "Web": {
+    "_comment": "Web de gestión en https://<este servidor>:<ApiPort>/ (se entra con Api:User y Api:Password). Solo contesta a la red local y a la VPN; con Internet = true, a cualquiera.",
+    "Enabled": true,
+    "Internet": false
+  },
+
   "Gateway": {
     "_comment": "El propio servidor como salida de túneles hacia su red, sin que nadie tenga que iniciar sesión. Apagado de fábrica; exige una contraseña propia, larga.",
     "Enabled": false,

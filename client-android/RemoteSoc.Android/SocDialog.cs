@@ -59,6 +59,8 @@ internal sealed class SocDialog
         return this;
     }
 
+    public void Close() => _dialog.Dismiss();
+
     /// <summary>Enseña el cuadro. <paramref name="accept"/> devuelve si se puede cerrar.</summary>
     public void Show(string acceptName, Func<bool> accept, bool cancel = true)
     {

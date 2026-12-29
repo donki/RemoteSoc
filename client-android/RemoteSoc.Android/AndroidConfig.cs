@@ -65,6 +65,19 @@ internal sealed class AndroidConfig
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>Toma lo de un archivo exportado (o lo que da el servidor) y guarda. La dirección del servidor solo
+    /// se pone si no hay: la de aquí puede tener varias.</summary>
+    public void Import(Context c, RemoteSoc.Client.ConfigExport from)
+    {
+        if (from.HasServer())
+        {
+            if (Server.Length == 0) Server = from.Server;
+            (AccessKey, ServerCertSha256, ApiUser, ApiPassword) = (from.AccessKey, from.ServerCertSha256, from.ApiUser, from.ApiPassword);
+        }
+        foreach (var (id, password) in from.DevicePasswords) DevicePasswords[id] = password;
+        Save(c);
+    }
+
     public void Save(Context c)
     {
         var e = c.GetSharedPreferences(Prefs, FileCreationMode.Private)!.Edit()!;

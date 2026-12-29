@@ -5,6 +5,24 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.29.13 — Web en el servidor y actualizaciones desde GitHub
+
+### Añadido
+- **Web de gestión** en el propio servidor (`https://<servidor>:<puerto>/`), con la cuenta de gestión: equipos conectados,
+  grupos, ver la contraseña de cada equipo y exportarlas todas en un fichero cifrado con una frase. De fábrica solo contesta a la
+  red local y a la VPN (`Web:Internet`), y se puede apagar (`Web:Enabled`).
+- **Control desde el navegador**: imagen, ratón, teclado, portapapeles, elegir pantalla, calidad y Ctrl+Alt+Supr, sin
+  instalar nada. En estas sesiones la imagen pasa descifrada por el servidor; entre dos programas sigue cifrada de extremo a extremo.
+- El gestor de Windows y Android traen las contraseñas de los equipos del servidor, o las importan del fichero exportado.
+- **Actualización desde GitHub**: si el servidor no tiene nada nuevo, los clientes miran la última release.
+- Android: la lista de equipos se actualiza tirando de ella hacia abajo.
+
+### Cambiado
+- Los clientes solo instalan paquetes con la firma de publicación, vengan del servidor o de GitHub.
+- Cada equipo da a conocer su contraseña de conexión al servidor, si comprueba su certificado. El servidor la tiene
+  solo en memoria, mientras el equipo está conectado, y solo la enseña a quien entra con la cuenta de gestión.
+- Si no llega imagen, el visor de Windows explica las dos causas posibles, como el de Android.
+
 ## 2026.12.29.12 — El remoto como servicio de Windows
 
 ### Corregido

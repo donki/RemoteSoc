@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>RemoteSoc</title>
+<link rel="icon" href="/web/icon.png">
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<svg class="defs" aria-hidden="true">
+  <symbol id="i-control" viewBox="0 0 24 24"><path d="M3 5h18v11H3zM9 20h6M12 16v4"/></symbol>
+  <symbol id="i-net" viewBox="0 0 24 24"><path d="M12 3v6M5 21v-6h14v6M12 9v6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></symbol>
+  <symbol id="i-group" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-win" viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M8 15h8"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+</svg>
+
+<header id="bar">
+  <img src="/web/icon.png" alt="" width="32" height="32"><h1>RemoteSoc</h1><span id="who"></span>
+  <div id="tools" hidden>
+    <button id="refresh" class="icon"><svg><use href="#i-refresh"/></svg></button>
+    <button id="export" class="icon"><svg><use href="#i-download"/></svg></button>
+    <button id="logout" class="icon"><svg><use href="#i-exit"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <form id="login" class="card" hidden>
+    <h2 data-t="login"></h2>
+    <label><span data-t="user"></span><input name="user" autocomplete="username" required></label>
+    <label><span data-t="password"></span><input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="error" role="alert"></p>
+    <button class="primary"><svg><use href="#i-ok"/></svg><span data-t="enter"></span></button>
+  </form>
+  <section id="devices" hidden><p id="count"></p><div id="list"></div></section>
+</main>
+
+<dialog id="ask">
+  <form method="dialog">
+    <h2></h2><p class="text"></p>
+    <label class="field"><span></span><input></label>
+    <label class="check"><input type="checkbox"><span></span></label>
+    <p class="error" role="alert"></p>
+    <div class="buttons">
+      <button type="button" class="outline cancel"><svg><use href="#i-close"/></svg><span data-t="cancel"></span></button>
+      <button class="primary"><svg><use href="#i-ok"/></svg><span class="yes"></span></button>
+    </div>
+  </form>
+</dialog>
+
+<section id="remote" hidden>
+  <div id="rbar">
+    <strong id="rname"></strong><span id="rstate" role="status"></span>
+    <select id="screen" hidden></select>
+    <select id="quality"></select>
+    <button id="cad" class="icon"><svg><use href="#i-lock"/></svg></button>
+    <button id="win" class="icon"><svg><use href="#i-win"/></svg></button>
+    <button id="keys" class="icon"><svg><use href="#i-keyboard"/></svg></button>
+    <button id="full" class="icon"><svg><use href="#i-full"/></svg></button>
+    <button id="leave" class="icon"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div id="stage"><canvas id="canvas" width="16" height="9"></canvas>
+    <textarea id="typing" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea></div>
+</section>
+<script src="/web/app.js"></script>
+</body>
+</html>

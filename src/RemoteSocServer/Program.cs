@@ -129,6 +129,15 @@ app.MapGet("/api/devices", (HttpRequest http, RegistryStore store) =>
         return Results.Ok(list);
     }));
 
+// Las contraseñas de los equipos conectados, para que un gestor las recuerde sin teclearlas.
+app.MapGet("/api/passwords", (HttpRequest http, RegistryStore store) =>
+    RequireApiToken(http, store, () =>
+    {
+        var all = store.Passwords();
+        log.LogInformation("Contraseñas de {Count} equipos entregadas a un gestor desde {Ip}", all.Count, ClientIp(http.HttpContext));
+        return Results.Ok(all);
+    }));
+
 // Reasignación de grupo (solo gestores autenticados).
 app.MapPost("/api/devices/{deviceId}/group", (string deviceId, AssignGroupRequest req, HttpRequest http, RegistryStore store) =>
     RequireApiToken(http, store, () =>
@@ -217,18 +226,12 @@ app.MapPost("/api/update/publish", async (HttpContext ctx, string? platform, str
     return Results.Text(r.Message, statusCode: r.Status);
 });
 
-app.MapGet("/", () => "RemoteSocServer up");
+WebConsole.Map(app);
 
 app.Run();
 
 // IP de origen del cliente, normalizada a IPv4 cuando llega como IPv4-mapeada en IPv6.
-static string? ClientIp(HttpContext http)
-{
-    var ip = http.Connection.RemoteIpAddress;
-    if (ip is null) return null;
-    if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
-    return ip.ToString();
-}
+static string? ClientIp(HttpContext http) => WebConsole.Address(http)?.ToString();
 
 static string? BearerToken(HttpRequest http)
 {

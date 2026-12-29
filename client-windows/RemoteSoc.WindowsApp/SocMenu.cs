@@ -20,6 +20,7 @@ internal static class SocMenu
     public const string GlyphRdp = "\uE7F4";         // TVMonitor
     public const string GlyphTunnel = "\uE968";      // NetworkTower
     public const string GlyphMove = "\uE8DE";        // MoveToFolder
+    public const string GlyphKey = "\uE8D7";         // Permissions
     public const string GlyphShield = "\uE72E";      // Lock (confirmar el control)
     public const string GlyphStartup = "\uE770";     // System (iniciar con Windows)
     public const string GlyphExit = "\uE7E8";        // PowerButton (como «Salir» en ScreenShare)

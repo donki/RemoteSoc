@@ -1,3 +1,8 @@
+# 2026.12.29.13
+Web de gestión en tu servidor: ve los equipos conectados, consulta y exporta sus contraseñas y contrólalos desde el navegador.
+Trae las contraseñas de los equipos del servidor, o impórtalas de un archivo, con el botón de la llave.
+El programa se actualiza también desde GitHub, y solo instala versiones con nuestra firma.
+En el móvil, tira de la lista hacia abajo para actualizarla.
 # 2026.12.29.12
 Cada equipo tiene su propia contraseña de conexión. Se pide la primera vez que lo controlas y se recuerda.
 El remoto puede funcionar como servicio: controla el equipo sin que nadie haya iniciado sesión. Está en el menú de su icono.
