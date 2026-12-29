@@ -32,7 +32,7 @@ public class ViewerActivity : Activity
     private long _lastBytes;
     private int _lastFrames;
     private System.Threading.Timer? _statsTimer;
-    private static readonly (string Label, int Q)[] QualityLevels =
+    private static (string Label, int Q)[] QualityLevels =>
         [(S.T("Alta", "High"), 85), (S.T("Media", "Medium"), 60), (S.T("Baja", "Low"), 35), (S.T("Mínima", "Minimum"), 15)];
     private bool _connected;
     private AndroidSessionViewer _viewer = null!;

@@ -366,12 +366,12 @@ public sealed class TextTests
     [Fact]
     public void Novedades_en_los_dos_idiomas_con_las_mismas_versiones_y_la_actual_primero()
     {
-        var es = NewsDialog.Read("es");
-        var en = NewsDialog.Read("en");
-        Assert.Equal(NewsDialog.Versions, es.Count);
-        Assert.Equal(es.Select(v => v.Version), en.Select(v => v.Version));
-        Assert.Equal(es.Select(v => v.Notes.Count), en.Select(v => v.Notes.Count));
-        Assert.Equal(AppVersion.Current, es[0].Version);
+        var es = AppTexts.News("es");
+        var en = AppTexts.News("en");
+        Assert.Equal(AppTexts.NewsVersions, es.Count);
+        Assert.Equal(es.Select(v => v.Title), en.Select(v => v.Title));
+        Assert.Equal(es.Select(v => v.Lines.Count), en.Select(v => v.Lines.Count));
+        Assert.Equal(AppVersion.Current, es[0].Title);
     }
 
     [Fact]
@@ -401,7 +401,7 @@ public sealed class TextTests
                         server.Text = "https://a:1;https://b:2";
                         boxes["Clave de acceso del servidor"].Text = "llave";
                         boxes["Grupo"].Text = " Casa ";
-                        Sta.All<ComboBox>(f).Single().SelectedIndex = 2;
+                        Sta.All<Button>(f).Single(b => b.Text == "English").PerformClick();
                         save.PerformClick();
                     };
                 };
@@ -415,6 +415,39 @@ public sealed class TextTests
                 Assert.Equal(AppVersion.Current, cfg.LastSeenVersion);
                 UiHooks.DialogShown = _ => Assert.Fail("ya vistas");
                 NewsDialog.ShowIfNew(cfg);
+
+                // «Acerca de»: el aviso legal está, y cambiar de idioma se guarda.
+                cfg.Language = "";
+                UiHooks.DialogShown = f =>
+                {
+                    Assert.Contains(Sta.All<Label>(f), l => l.Text.Contains("tal como está", StringComparison.Ordinal));
+                    Assert.Contains(Sta.All<Label>(f), l => l.Text.Contains(AppVersion.Current, StringComparison.Ordinal));
+                    Sta.All<Button>(f).Single(b => b.Text == "English").PerformClick();
+                };
+                Assert.Equal(AboutDialog.Result.LanguageChanged, AboutDialog.Open(cfg));
+                Assert.Equal("en", cfg.Language);
+                UiHooks.DialogShown = f => Sta.All<Button>(f).Single(b => b.Text == "Guía").PerformClick();
+                Assert.Equal(AboutDialog.Result.Guide, AboutDialog.Open(cfg));
+
+                // La guía: el botón del paso lo hace y su estado cambia; al final se cierra.
+                bool done = false;
+                GuideStep Step(string title, bool optional) => new(title, "Texto", optional, () => done, Glyphs.Ok, "Hacerlo", () => done = true);
+                UiHooks.DialogShown = f =>
+                {
+                    bool Shows(string text) => Sta.All<Label>(f).Any(l => l.Text == text);
+                    Button Named(string text) => Sta.All<Button>(f).Single(b => b.Text == text);
+                    Assert.True(Shows("1/2 · Uno") && Shows("Pendiente"));
+                    Named("Siguiente").PerformClick();
+                    Assert.True(Shows("2/2 · Dos") && Shows("Opcional"));
+                    Named("Hacerlo").PerformClick();
+                    Assert.True(Shows("Hecho"));
+                    Named("Anterior").PerformClick();
+                    Assert.True(Shows("1/2 · Uno"));
+                    Named("Siguiente").PerformClick();
+                    Named("Cerrar").PerformClick();
+                };
+                GuideDialog.Open(cfg, [Step("Uno", false), Step("Dos", true)]);
+                Assert.True(cfg.GuideSeen);
             });
         }
         finally { (UiHooks.Message, UiHooks.DialogShown) = (message, shown); File.Delete(Path.Combine(ClientConfig.AppDir, "remotesoc-client-conf.json")); }

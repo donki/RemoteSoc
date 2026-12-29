@@ -23,6 +23,17 @@
   <symbol id="i-win" viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></symbol>
   <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M8 15h8"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 10v4h3l8 4V6L7 10zM18 9a4 4 0 0 1 0 6"/></symbol>
+  <symbol id="i-guide" viewBox="0 0 24 24"><path d="M5 6l1.5 1.5L9 5M5 13l1.5 1.5L9 12M5 20l1.5 1.5L9 19M12 6h8M12 13h8M12 20h8"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 7l9 7 9-7"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-hide" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-es" viewBox="0 0 24 16"><g stroke="none"><path fill="#aa151b" d="M0 0h24v16H0z"/><path fill="#f1bf00" d="M0 4h24v8H0z"/></g></symbol>
+  <symbol id="i-en" viewBox="0 0 24 16"><g stroke="none"><path fill="#b22234" d="M0 0h24v16H0z"/><path fill="#fff" d="M0 1.231h24v1.231H0z"/><path fill="#fff" d="M0 3.693h24v1.231H0z"/><path fill="#fff" d="M0 6.155h24v1.231H0z"/><path fill="#fff" d="M0 8.617h24v1.231H0z"/><path fill="#fff" d="M0 11.079h24v1.231H0z"/><path fill="#fff" d="M0 13.541h24v1.231H0z"/><path fill="#3c3b6e" d="M0 0h10v8.615H0z"/><circle cx="1.2" cy="1.4" r=".42" fill="#fff"/><circle cx="3.1" cy="1.4" r=".42" fill="#fff"/><circle cx="5" cy="1.4" r=".42" fill="#fff"/><circle cx="6.9" cy="1.4" r=".42" fill="#fff"/><circle cx="8.8" cy="1.4" r=".42" fill="#fff"/><circle cx="1.2" cy="3.4" r=".42" fill="#fff"/><circle cx="3.1" cy="3.4" r=".42" fill="#fff"/><circle cx="5" cy="3.4" r=".42" fill="#fff"/><circle cx="6.9" cy="3.4" r=".42" fill="#fff"/><circle cx="8.8" cy="3.4" r=".42" fill="#fff"/><circle cx="1.2" cy="5.4" r=".42" fill="#fff"/><circle cx="3.1" cy="5.4" r=".42" fill="#fff"/><circle cx="5" cy="5.4" r=".42" fill="#fff"/><circle cx="6.9" cy="5.4" r=".42" fill="#fff"/><circle cx="8.8" cy="5.4" r=".42" fill="#fff"/><circle cx="1.2" cy="7.2" r=".42" fill="#fff"/><circle cx="3.1" cy="7.2" r=".42" fill="#fff"/><circle cx="5" cy="7.2" r=".42" fill="#fff"/><circle cx="6.9" cy="7.2" r=".42" fill="#fff"/><circle cx="8.8" cy="7.2" r=".42" fill="#fff"/></g></symbol>
 </svg>
 
 <header id="bar">
@@ -30,6 +41,7 @@
   <div id="tools" hidden>
     <button id="refresh" class="icon"><svg><use href="#i-refresh"/></svg></button>
     <button id="export" class="icon"><svg><use href="#i-download"/></svg></button>
+    <button id="about" class="icon"><svg><use href="#i-info"/></svg></button>
     <button id="logout" class="icon"><svg><use href="#i-exit"/></svg></button>
   </div>
 </header>
@@ -38,9 +50,10 @@
   <form id="login" class="card" hidden>
     <h2 data-t="login"></h2>
     <label><span data-t="user"></span><input name="user" autocomplete="username" required></label>
-    <label><span data-t="password"></span><input name="password" type="password" autocomplete="current-password" required></label>
+    <label><span data-t="password"></span><span class="secret"><input name="password" type="password" autocomplete="current-password" required></span></label>
     <p class="error" role="alert"></p>
     <button class="primary"><svg><use href="#i-ok"/></svg><span data-t="enter"></span></button>
+    <div class="languages"></div>
   </form>
   <section id="devices" hidden><p id="count"></p><div id="list"></div></section>
 </main>
@@ -49,7 +62,7 @@
   <form method="dialog">
     <h2></h2><p class="text"></p>
     <label class="mode"><span></span><select></select></label>
-    <label class="field"><span></span><input></label>
+    <label class="field"><span></span><span class="secret"><input></span></label>
     <label class="check"><input type="checkbox"><span></span></label>
     <p class="error" role="alert"></p>
     <div class="buttons">
@@ -57,6 +70,10 @@
       <button class="primary"><svg><use href="#i-ok"/></svg><span class="yes"></span></button>
     </div>
   </form>
+</dialog>
+
+<dialog id="info">
+  <h2></h2><div class="content" tabindex="0"></div><div class="buttons"></div>
 </dialog>
 
 <section id="remote" hidden>

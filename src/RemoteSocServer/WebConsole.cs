@@ -12,8 +12,8 @@ namespace RemoteSocServer;
 
 /// <summary>
 /// La web de gestión: equipos conectados, grupos, contraseñas, exportarlas cifradas y controlar un equipo
-/// desde el navegador. Se entra con la cuenta de gestión. De fábrica solo contesta a la red propia: el
-/// certificado es autofirmado y por Internet un navegador no distinguiría un servidor suplantado.
+/// desde el navegador. De fábrica solo contesta a la red propia y se entra con la cuenta de gestión; al crear la
+/// contraseña de «admin» (<see cref="WebAdmin"/>) se abre también a Internet y solo entra esa cuenta.
 /// <para>En una sesión abierta desde aquí el servidor hace de controlador, así que la imagen pasa por él
 /// descifrada; entre dos programas sigue yendo cifrada de extremo a extremo.</para>
 /// </summary>
@@ -25,6 +25,7 @@ internal static class WebConsole
 
     private sealed record Device(string Id, string Alias, string Group, string Kind, string Address, bool HasPassword);
     private sealed record DeviceList(string Version, string User, string Fingerprint, IEnumerable<Device> Devices);
+    private sealed record Texts(string Version, string Source, string Contact, IReadOnlyList<TextSection> News, IReadOnlyList<TextSection> Legal);
     private sealed record GroupRequest(string? Group);
     private sealed record ExportRequest(string? Passphrase, string? PublicKey, bool IncludeServer);
 
@@ -32,14 +33,16 @@ internal static class WebConsole
     {
         var log = app.Logger;
         var config = app.Configuration;
+        var admin = app.Services.GetRequiredService<WebAdmin>();
+        string UserName() => admin.Exists ? WebAdmin.User : config["Api:User"] ?? "";
         app.UseWebSockets();
 
-        app.MapGet("/", (HttpContext ctx) => Allowed(ctx, config) ? Page(ctx, "index.html", "text/html; charset=utf-8") : Results.Text("RemoteSocServer up"));
+        app.MapGet("/", (HttpContext ctx) => Allowed(ctx, config, admin) ? Page(ctx, "index.html", "text/html; charset=utf-8") : Results.Text("RemoteSocServer up"));
 
         var web = app.MapGroup("/web").AddEndpointFilter(async (c, next) =>
         {
             var ctx = c.HttpContext;
-            if (!Allowed(ctx, config)) return Results.NotFound();
+            if (!Allowed(ctx, config, admin)) return Results.NotFound();
             Harden(ctx);
             // Otra página no puede usar la sesión abierta en este navegador.
             if ((ctx.Request.Method != HttpMethods.Get || ctx.WebSockets.IsWebSocketRequest) && !SameOrigin(ctx.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -53,7 +56,7 @@ internal static class WebConsole
         {
             var ip = Address(ctx)?.ToString();
             if (limiter.IsBlocked(ip)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
-            if (store.Login(req) is not { } token)
+            if (!(admin.Exists ? admin.IsValid(req.User?.Trim(), req.Password) : store.IsApiUser(req)))
             {
                 limiter.Failed(ip);
                 log.LogWarning("Web: entrada RECHAZADA para '{User}' desde {Ip}", req.User, ip);
@@ -61,25 +64,29 @@ internal static class WebConsole
             }
             limiter.Succeeded(ip);
             log.LogInformation("Web: entra '{User}' desde {Ip}", req.User, ip);
-            ctx.Response.Cookies.Append(Cookie, token, new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/web" });
+            ctx.Response.Cookies.Append(Cookie, store.OpenWeb(admin.Stamp), new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/web" });
             return Results.NoContent();
         });
 
         var signedIn = web.MapGroup("").AddEndpointFilter(async (c, next) =>
-            c.HttpContext.RequestServices.GetRequiredService<RegistryStore>().IsApiTokenValid(c.HttpContext.Request.Cookies[Cookie])
+            c.HttpContext.RequestServices.GetRequiredService<RegistryStore>().IsWebTokenValid(c.HttpContext.Request.Cookies[Cookie], admin.Stamp)
                 ? await next(c) : Results.Unauthorized());
 
         signedIn.MapPost("/logout", (HttpContext ctx, RegistryStore store) =>
         {
-            store.Logout(ctx.Request.Cookies[Cookie]);
+            store.CloseWeb(ctx.Request.Cookies[Cookie]);
             ctx.Response.Cookies.Delete(Cookie, new CookieOptions { Path = "/web", Secure = true });
             return Results.NoContent();
         });
 
+        // Novedades y textos legales, los mismos que enseñan los programas.
+        signedIn.MapGet("/texts/{language}", (string language) => Results.Ok(new Texts(AppVersion.Current, AppTexts.SourceUrl, AppTexts.ContactEmail,
+            AppTexts.News(language), AppTexts.Legal(language))));
+
         signedIn.MapGet("/devices", (RegistryStore store, X509Certificate2 certificate) =>
         {
             var known = store.Passwords();
-            return Results.Ok(new DeviceList(AppVersion.Current, config["Api:User"] ?? "", SelfSignedCert.Fingerprint(certificate), store.ListOnline()
+            return Results.Ok(new DeviceList(AppVersion.Current, UserName(), SelfSignedCert.Fingerprint(certificate), store.ListOnline()
                 .Select(d => new Device(d.DeviceId, d.Alias, d.Group, d.Kind, d.Address, known.ContainsKey(d.DeviceId)))));
         });
 
@@ -115,7 +122,7 @@ internal static class WebConsole
         {
             if (!ctx.WebSockets.IsWebSocketRequest) return Results.BadRequest();
             var ip = Address(ctx);
-            if (store.CreateWebSession($"WEB {config["Api:User"]} ({ip})", id) is not { } ticket) return Results.NotFound();
+            if (store.CreateWebSession($"WEB {UserName()} ({ip})", id) is not { } ticket) return Results.NotFound();
             log.LogInformation("Web: control de {DeviceId} desde {Ip} (sesión {Session})", id, ip, ticket.SessionId);
             using var browser = await ctx.WebSockets.AcceptWebSocketAsync();
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, life.ApplicationStopping);
@@ -146,8 +153,8 @@ internal static class WebConsole
     public static IPAddress? Address(HttpContext ctx) =>
         ctx.Connection.RemoteIpAddress is { IsIPv4MappedToIPv6: true } mapped ? mapped.MapToIPv4() : ctx.Connection.RemoteIpAddress;
 
-    private static bool Allowed(HttpContext ctx, IConfiguration config) => config.GetValue("Web:Enabled", true)
-        && (config.GetValue("Web:Internet", false) || Address(ctx) is { } ip && IsPrivate(ip));
+    private static bool Allowed(HttpContext ctx, IConfiguration config, WebAdmin admin) => config.GetValue("Web:Enabled", true)
+        && (config.GetValue("Web:Internet", false) || admin.Exists && !config.GetValue("Web:LocalOnly", false) || Address(ctx) is { } ip && IsPrivate(ip));
 
     /// <summary>Este equipo, la red local o la VPN.</summary>
     internal static bool IsPrivate(IPAddress ip)

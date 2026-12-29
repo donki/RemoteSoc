@@ -1,0 +1,13 @@
+# Privacidad
+RemoteSoc no recoge datos, no tiene anuncios y no envía estadísticas a nadie. Todo pasa entre tus dispositivos y tu propio servidor.
+El servidor conoce, mientras están conectados, el nombre, la dirección y la contraseña de conexión de cada equipo. Las contraseñas no las escribe en el disco.
+Entre dos programas, la imagen, el teclado y los archivos van cifrados de extremo a extremo. Si controlas un equipo desde la web del servidor, la imagen pasa descifrada por el servidor.
+El programa pregunta a tu servidor y a GitHub si hay una versión nueva. Guardar la configuración en Google Drive o en OneDrive es opcional y va cifrada con tu frase.
+# Licencia
+Software libre con licencia MIT. Puedes usarlo, copiarlo, modificarlo y distribuirlo conservando el aviso de la licencia.
+MIT License · Copyright © 2026 Socratic
+# Aviso legal
+El software se entrega «tal como está», sin garantías de ningún tipo, expresas o implícitas.
+En ningún caso los autores serán responsables de reclamaciones, daños u otras responsabilidades derivadas del uso del software.
+Uso bajo tu propio riesgo: al usar RemoteSoc eximes al desarrollador de toda responsabilidad.
+Controla solo equipos tuyos o para los que tengas permiso.

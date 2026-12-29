@@ -1,3 +1,7 @@
+# 2026.12.29.16
+Sign in to your server web page from the Internet too, with the user admin and its own password.
+“About”, what's new and a step-by-step guide on the web page, on Windows and on Android.
+Choose Spanish or English in all three.
 # 2026.12.29.15
 The server web page exports the passwords and sign-in data encrypted for a single device, with no passphrase to share. Copy the code of yours with the key button.
 # 2026.12.29.14

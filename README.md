@@ -4,7 +4,12 @@ Acceso y control remoto con servidor propio: se ve y se maneja otro equipo desde
 sin pasar por servidores de terceros. El repositorio tiene el servidor de señalización y API
 (`src/RemoteSocServer`), el relay nativo (`src/RemoteSocRelay`), el cliente de Windows (`client-windows`:
 gestor, que controla, y remoto, que se deja controlar) y el cliente de Android (`client-android`).
-Cambios en [CHANGELOG.md](CHANGELOG.md); paquetes en las releases del repositorio.
+Cambios en [CHANGELOG.md](CHANGELOG.md).
+
+## Dónde conseguirla
+
+En las [releases de este repositorio](https://github.com/donki/RemoteSoc/releases/latest): servidor y programas para Windows en
+el `.zip`, y el `.apk` para Android. Todavía no está en Google Play ni en Microsoft Store.
 
 ## Instalar
 
@@ -23,12 +28,16 @@ release de este repositorio. Solo instalan paquetes con la firma de publicación
 
 ## Web de gestión
 
-En `https://<servidor>:<puerto de la API>/`, con el usuario y la contraseña de gestión: equipos conectados, grupos, ver la
+En `https://<servidor>:<puerto de la API>/`, con el usuario `admin` y su contraseña: equipos conectados, grupos, ver la
 contraseña de un equipo, exportarlas todas y controlar un equipo desde el navegador (imagen, ratón, teclado y portapapeles; sin
 archivos ni túneles). El navegador avisará de que el certificado es autofirmado: su huella es la que escribe `install-service.ps1`.
 
-- Solo contesta a la red local y a la VPN. Para abrirla a Internet, `"Web": { "Internet": true }` en
-  `remotesoc-server-config.json`; para apagarla, `"Enabled": false`.
+- La contraseña de `admin` es aleatoria. La crea `install-service.ps1` la primera vez y se enseña solo entonces. Para poner otra:
+  `RemoteSocServer.exe --new-web-password`, como administrador.
+- Con esa contraseña creada, la web contesta también a Internet. En `remotesoc-server-config.json`,
+  `"Web": { "LocalOnly": true }` la deja en la red local y la VPN, y `"Enabled": false` la apaga. Un servidor que se
+  actualiza desde una versión anterior no se abre a Internet hasta que se crea la contraseña.
+- Se puede usar en español o en inglés; «Acerca de» lleva la guía, las novedades y los textos legales.
 - Se pueden exportar las contraseñas de los equipos y los datos para entrar en el servidor. Lo exportado sale cifrado de una de
   estas dos formas, y se importa con el botón de la llave del gestor o de Android (que también traen las contraseñas
   directamente del servidor):
@@ -64,7 +73,7 @@ Windows.
   relay solo ve bytes cifrados). Se comprueba la huella de los dos certificados.
 - Excepción: al controlar desde la web, quien habla con el equipo es el servidor, así que la imagen pasa por él descifrada.
 - Desde un programa hacen falta la clave de acceso del servidor, el usuario de gestión y la contraseña de conexión del
-  equipo. En la web basta el usuario de gestión, que también puede ver esas contraseñas: que la suya sea larga. El servidor las
+  equipo. En la web basta `admin`, que también puede ver esas contraseñas; la suya se genera al azar y el servidor solo guarda su derivada. El servidor las
   tiene solo en memoria, mientras el equipo está conectado. Tras varios intentos con claves malas, el servidor deja de contestar cinco minutos.
 - Las claves se guardan cifradas con la cuenta de Windows. Los servicios del servidor corren con una cuenta sin
   privilegios. El del remoto necesita la del sistema para llegar a la pantalla de inicio de sesión: es opcional, no enseña
@@ -86,11 +95,11 @@ La clave pública de la firma está en `src/RemoteSoc.Protocol/PackageSignature.
 
 ## Pruebas
 
-A 2026-12-29: **278 pruebas**, todas correctas (275 en una pasada normal; tres necesitan el relay compilado y corren
+A 2026-12-29: **284 pruebas**, todas correctas (281 en una pasada normal; tres necesitan el relay compilado y corren
 con `REMOTESOC_E2E_RELAY=1`). El banco tarda **unos 13 s**
 (`dotnet test --no-build`; 12 s con cobertura).
 
-- Cobertura sobre toda la app: **57,9 %** (2328 de 4018 líneas ejecutables de C#). Falta sobre todo el
+- Cobertura sobre toda la app: **59,3 %** (3831 de 6465 líneas ejecutables de C#). Falta sobre todo el
   cliente Android (no corre fuera de Android) y la parte del visor y del remoto que necesita una sesión
   de vídeo viva.
 - Las ventanas WinForms se prueban de verdad en un hilo STA: la del gestor contra el servidor en
@@ -123,6 +132,8 @@ The application is in process: until it is approved, the Windows executables are
 
 ## Privacy policy
 
+Full text, in Spanish and English: [PRIVACY.md](PRIVACY.md).
+
 RemoteSoc has no telemetry, ads or accounts, and its authors receive no data. The programs only talk to:
 
 - the RemoteSoc server that the user installs and configures (computer name, alias, group, address and connection password, the
@@ -135,4 +146,4 @@ their folder; the service is removed from Windows Settings, Apps.
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). Third-party components: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

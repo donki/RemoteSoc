@@ -32,6 +32,10 @@ internal sealed class AndroidConfig
     /// <summary>Aceptar certificados autofirmados cuando no hay huella puesta.</summary>
     public bool AcceptSelfSignedCerts { get; set; } = true;
 
+    /// <summary>Lo suelto que no son claves: idioma, última versión vista, si ya salió la guía…</summary>
+    public static string Get(Context c, string name) => c.GetSharedPreferences(Prefs, FileCreationMode.Private)!.GetString(name, "")!;
+    public static void Set(Context c, string name, string value) => c.GetSharedPreferences(Prefs, FileCreationMode.Private)!.Edit()!.PutString(name, value)!.Apply();
+
     public static AndroidConfig Load(Context c)
     {
         var p = c.GetSharedPreferences(Prefs, FileCreationMode.Private)!;

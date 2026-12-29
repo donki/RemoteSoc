@@ -1,3 +1,7 @@
+# 2026.12.29.16
+Entra en la web de tu servidor también desde Internet, con el usuario admin y una contraseña propia.
+«Acerca de», novedades y una guía paso a paso en la web, en Windows y en Android.
+Elige español o inglés en los tres sitios.
 # 2026.12.29.15
 La web del servidor exporta las contraseñas y los datos de acceso cifrados para un solo dispositivo, sin frase que compartir. Copia el código del tuyo con el botón de la llave.
 # 2026.12.29.14

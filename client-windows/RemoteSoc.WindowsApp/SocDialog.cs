@@ -1,3 +1,5 @@
+using RemoteSoc.Protocol;
+
 namespace RemoteSoc.WindowsApp;
 
 /// <summary>
@@ -29,9 +31,13 @@ internal class SocDialog : Form
         Padding = new Padding(14);
         ChromeForm.UseAppIcon(this);
         _buttons.BackColor = t.PageBackground;
+        if (t.IsDark) Body.HandleCreated += (_, _) => SetWindowTheme(Body.Handle, "DarkMode_Explorer", null);   // barra de desplazamiento oscura
         Controls.Add(Body);
         Controls.Add(_buttons);
     }
+
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr window, string app, string? ids);
 
     /// <summary>Añade un botón, de derecha a izquierda.</summary>
     protected SocButton AddButton(string glyph, string text, ButtonKind kind, DialogResult result)
@@ -150,15 +156,13 @@ internal static class InputBox
     }
 }
 
-/// <summary>Lo que cambió en las cinco últimas versiones (General 6.7), del recurso incrustado novedades.*.txt.</summary>
+/// <summary>Lo que cambió en las cinco últimas versiones (General 6.7), las mismas que en la web y en Android.</summary>
 internal sealed class NewsDialog : SocDialog
 {
-    public const int Versions = 5;
-
     public NewsDialog() : base(L.T("Novedades de RemoteSoc"), 480, 440)
     {
         var parts = new List<Control>();
-        foreach (var (version, notes) in Read(L.Language))
+        foreach (var (version, notes) in AppTexts.News(L.Language))
         {
             parts.Add(Paragraph("v" + version, 410, Theme.Title, Theme.Current.PrimaryText));
             parts.AddRange(notes.Select(n => Paragraph("•  " + n, 410)));
@@ -167,25 +171,11 @@ internal sealed class NewsDialog : SocDialog
         AddButton(Glyphs.Ok, L.T("Aceptar"), ButtonKind.Primary, DialogResult.OK);
     }
 
-    /// <summary>Versión y notas: una línea «# versión» y debajo una nota por línea.</summary>
-    public static IReadOnlyList<(string Version, IReadOnlyList<string> Notes)> Read(string language)
-    {
-        using var stream = typeof(NewsDialog).Assembly.GetManifestResourceStream($"novedades.{language}.txt")!;
-        using var reader = new StreamReader(stream);
-        var list = new List<(string, IReadOnlyList<string>)>();
-        while (reader.ReadLine() is { } line)
-        {
-            if (line.StartsWith("# ", StringComparison.Ordinal)) list.Add((line[2..].Trim(), new List<string>()));
-            else if (line.Trim().Length > 0) ((List<string>)list[^1].Item2).Add(line.Trim());
-        }
-        return list.Take(Versions).ToList();
-    }
-
     /// <summary>La primera vez que se abre una versión nueva, las enseña y lo apunta.</summary>
     public static void ShowIfNew(ClientConfig cfg)
     {
-        if (cfg.LastSeenVersion == Protocol.AppVersion.Current) return;
-        cfg.LastSeenVersion = Protocol.AppVersion.Current;
+        if (cfg.LastSeenVersion == AppVersion.Current) return;
+        cfg.LastSeenVersion = AppVersion.Current;
         cfg.Save();
         Open();
     }

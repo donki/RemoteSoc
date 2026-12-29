@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="16dp" android:viewportWidth="24" android:viewportHeight="16">
+    <path android:pathData="M0,0H24V16H0Z" android:fillColor="#FFB22234" />
+    <path android:pathData="M0,1.231h24v1.231h-24ZM0,3.693h24v1.231h-24ZM0,6.155h24v1.231h-24ZM0,8.617h24v1.231h-24ZM0,11.079h24v1.231h-24ZM0,13.541h24v1.231h-24Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M0,0H10V8.615H0Z" android:fillColor="#FF3C3B6E" />
+    <path android:pathData="M0.8,1.0h.8v.8h-.8ZM2.7,1.0h.8v.8h-.8ZM4.6,1.0h.8v.8h-.8ZM6.5,1.0h.8v.8h-.8ZM8.4,1.0h.8v.8h-.8ZM0.8,3.0h.8v.8h-.8ZM2.7,3.0h.8v.8h-.8ZM4.6,3.0h.8v.8h-.8ZM6.5,3.0h.8v.8h-.8ZM8.4,3.0h.8v.8h-.8ZM0.8,5.0h.8v.8h-.8ZM2.7,5.0h.8v.8h-.8ZM4.6,5.0h.8v.8h-.8ZM6.5,5.0h.8v.8h-.8ZM8.4,5.0h.8v.8h-.8ZM0.8,6.8h.8v.8h-.8ZM2.7,6.8h.8v.8h-.8ZM4.6,6.8h.8v.8h-.8ZM6.5,6.8h.8v.8h-.8ZM8.4,6.8h.8v.8h-.8Z" android:fillColor="#FFFFFFFF" />
+</vector>

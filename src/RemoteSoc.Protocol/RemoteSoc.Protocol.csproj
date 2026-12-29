@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Novedades y textos legales, en los dos idiomas (General 6.7). -->
+    <EmbeddedResource Include="Textos\*.txt" WithCulture="false" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

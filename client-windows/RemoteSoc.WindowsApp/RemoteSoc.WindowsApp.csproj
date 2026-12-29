@@ -30,12 +30,6 @@
     </None>
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Novedades de las últimas versiones, en los dos idiomas (General 6.7). -->
-    <EmbeddedResource Include="novedades.es.txt" WithCulture="false" LogicalName="novedades.es.txt" />
-    <EmbeddedResource Include="novedades.en.txt" WithCulture="false" LogicalName="novedades.en.txt" />
-  </ItemGroup>
-
   <PropertyGroup>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <OutputType>WinExe</OutputType>

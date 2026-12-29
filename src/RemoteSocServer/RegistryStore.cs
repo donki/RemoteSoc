@@ -27,6 +27,8 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
     private readonly ConcurrentDictionary<string, DeviceRecord> _devices = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<(SessionTicket Ticket, DateTimeOffset At)>> _pendingByDevice = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _apiTokens = new(); // token -> caducidad
+    // Sesiones de la web, aparte: solo valen mientras no se renueve la contraseña con la que se entró.
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Expires, string Stamp)> _webTokens = new();
     // Grupos reasignados por un gestor. Tienen prioridad sobre el grupo que el equipo declara al
     // registrarse, y sobreviven a los re-registros (el equipo no puede "recuperar" su grupo solo).
     private readonly ConcurrentDictionary<string, string> _groupOverride = new();
@@ -46,11 +48,7 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
 
     public string? Login(LoginRequest req)
     {
-        var user = config["Api:User"];
-        var pass = config["Api:Password"];
-        // Sin credenciales configuradas no se permite ningún login (no hay usuario/clave por defecto).
-        if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass)) return null;
-        if (!SameText(req.User, user) | !SameText(req.Password, pass)) return null;
+        if (!IsApiUser(req)) return null;
 
         var token = RandomToken(24);
         var now = clock.GetUtcNow();
@@ -68,7 +66,31 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
         return true;
     }
 
-    public void Logout(string? token) { if (token is not null) _apiTokens.TryRemove(token, out _); }
+    /// <summary>¿Es la cuenta de gestión? Sin credenciales configuradas no entra nadie (no hay usuario ni clave por defecto).</summary>
+    public bool IsApiUser(LoginRequest req) =>
+        config["Api:User"] is { Length: > 0 } user && config["Api:Password"] is { Length: > 0 } pass && SameText(req.User, user) & SameText(req.Password, pass);
+
+    // --- Sesiones de la web ---
+
+    public string OpenWeb(string stamp)
+    {
+        var token = RandomToken(24);
+        var now = clock.GetUtcNow();
+        foreach (var old in _webTokens.Where(t => t.Value.Expires < now || t.Value.Stamp != stamp)) _webTokens.TryRemove(old.Key, out _);
+        _webTokens[token] = (now + TokenLifetime, stamp);
+        return token;
+    }
+
+    public bool IsWebTokenValid(string? token, string stamp)
+    {
+        if (string.IsNullOrEmpty(token) || !_webTokens.TryGetValue(token, out var t)) return false;
+        var now = clock.GetUtcNow();
+        if (t.Expires < now || t.Stamp != stamp) { _webTokens.TryRemove(token, out _); return false; }
+        _webTokens[token] = (now + TokenLifetime, stamp);
+        return true;
+    }
+
+    public void CloseWeb(string? token) { if (token is not null) _webTokens.TryRemove(token, out _); }
 
     /// <summary>La clave de acceso es correcta, o el servidor no pide ninguna.</summary>
     public bool IsAccessKeyValid(string? key) =>

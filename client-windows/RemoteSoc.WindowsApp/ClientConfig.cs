@@ -89,6 +89,9 @@ public sealed class ClientConfig
     /// <summary>Última versión cuyas novedades se han enseñado.</summary>
     public string LastSeenVersion { get; set; } = "";
 
+    /// <summary>La guía ya ha salido sola una vez.</summary>
+    public bool GuideSeen { get; set; }
+
     /// <summary>true si el rol es gestor (comparación insensible a mayúsculas; cualquier valor no
     /// reconocido como "Remote" se trata como gestor por seguridad de compatibilidad).</summary>
     public bool IsManager => !string.Equals(Role, ClientRole.Remote, StringComparison.OrdinalIgnoreCase);

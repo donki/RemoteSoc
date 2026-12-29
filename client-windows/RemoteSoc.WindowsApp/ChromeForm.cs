@@ -221,10 +221,42 @@ public class ChromeForm : Form
     }
 
     /// <summary>Ajustes: si se guardan, el cliente se reinicia para aplicarlos.</summary>
-    private protected static void EditSettings(ClientConfig cfg, Action exit)
+    private protected static bool EditSettings(ClientConfig cfg, Action exit)
     {
-        if (SettingsDialog.Edit(cfg)) Restart(exit);
+        if (!SettingsDialog.Edit(cfg)) return false;
+        Restart(exit);
+        return true;
     }
+
+    /// <summary>«Acerca de»; al cambiar de idioma el cliente se reinicia para aplicarlo.</summary>
+    private protected static void ShowAbout(ClientConfig cfg, Func<IReadOnlyList<GuideStep>> guide, Action exit)
+    {
+        switch (AboutDialog.Open(cfg))
+        {
+            case AboutDialog.Result.LanguageChanged: Restart(exit); break;
+            case AboutDialog.Result.Guide: GuideDialog.Open(cfg, guide()); break;
+        }
+    }
+
+    /// <summary>Lo que sale solo al abrir: tras una versión nueva, las novedades; si aún no se ha visto, la guía.</summary>
+    private protected static void Welcome(ClientConfig cfg, Func<IReadOnlyList<GuideStep>> guide)
+    {
+        if (cfg.LastSeenVersion.Length > 0 && cfg.LastSeenVersion != Protocol.AppVersion.Current) { NewsDialog.ShowIfNew(cfg); return; }
+        if (cfg.LastSeenVersion.Length == 0) { cfg.LastSeenVersion = Protocol.AppVersion.Current; cfg.Save(); }
+        if (!cfg.GuideSeen) GuideDialog.Open(cfg, guide());
+    }
+
+    private protected static GuideStep ServerStep(ClientConfig cfg, Func<bool> settings) => new(L.T("Conecta con tu servidor"),
+        L.T("Escribe en Ajustes la dirección del servidor, su clave de acceso y la huella de su certificado."), false,
+        () => ServerAddresses.Parse(cfg.Server).Count > 0 && (!cfg.IsManager || cfg.ApiUser.Length > 0), Glyphs.Settings, L.T("Abrir Ajustes"), settings);
+
+    private protected static GuideStep PasswordStep(ClientConfig cfg, Func<bool> settings) => new(L.T("Contraseña de este equipo"),
+        L.T("Quien quiera controlar este equipo la necesita. Es distinta en cada uno, y se ve y se cambia en Ajustes."), false,
+        () => cfg.ConnectionPassword.Length > 0, Glyphs.Settings, L.T("Abrir Ajustes"), settings);
+
+    private protected static GuideStep StartupStep(ClientConfig cfg, Action<bool> set) => new(L.T("Iniciar con Windows"),
+        L.T("RemoteSoc se abre solo al iniciar sesión y se queda junto al reloj. Con el mismo botón se quita."), true,
+        () => cfg.AutoStart, SocMenu.GlyphStartup, L.T("Cambiar"), () => { set(!cfg.AutoStart); return true; });
 
     /// <summary>Configuración en la nube; si se recupera una, el cliente se reinicia para aplicarla.</summary>
     private protected static void EditCloud(ClientConfig cfg, Action exit)

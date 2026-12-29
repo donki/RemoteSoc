@@ -15,7 +15,7 @@ namespace RemoteSoc.Android;
 /// en Ajustes y se guarda en SharedPreferences. Colores comunes, en claro y oscuro.
 /// </summary>
 [Activity(Label = "RemoteSoc", MainLauncher = true)]
-public class MainActivity : Activity
+public partial class MainActivity : Activity
 {
     private TextView _status = null!;
     private TextView _empty = null!;
@@ -52,6 +52,9 @@ public class MainActivity : Activity
         var settings = AndroidTheme.IconButton(this, Resource.Drawable.ic_quality, S.T("Ajustes", "Settings"), Color.White);
         settings.Click += (_, _) => ShowSettings();
         bar.AddView(settings);
+        var about = AndroidTheme.IconButton(this, Resource.Drawable.ic_info, S.T("Acerca de RemoteSoc", "About RemoteSoc"), Color.White);
+        about.Click += (_, _) => ShowAbout();
+        bar.AddView(about);
         root.AddView(bar);
         AndroidTheme.FitSystemBars(root, bar);
 
@@ -74,7 +77,8 @@ public class MainActivity : Activity
         root.AddView(_pull, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
         SetContentView(root);
-        if (ServerAddresses.Parse(_cfg.Server).Count == 0) { ShowSettings(); return; }
+        Welcome();
+        if (ServerAddresses.Parse(_cfg.Server).Count == 0) { _status.Text = S.T("Falta el servidor: ponlo en Ajustes.", "No server yet: enter it in Settings."); return; }
 
         _ = RefreshAsync();
         _ = CheckForUpdateAsync();
@@ -389,6 +393,7 @@ public class MainActivity : Activity
             var ticket = await _api!.CreateSessionAsync(_deviceId, target.DeviceId, pwd);
             _cfg.DevicePasswords[target.DeviceId] = pwd;
             _cfg.Save(this);
+            AndroidConfig.Set(this, "controlled", "1");
             var intent = new global::Android.Content.Intent(this, typeof(ViewerActivity));
             intent.PutExtra("relayHost", ticket.RelayHost);
             intent.PutExtra("relayPort", ticket.RelayPort);

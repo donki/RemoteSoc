@@ -22,6 +22,7 @@ public class RemoteSocApplication : Application
     public override void OnCreate()
     {
         base.OnCreate();
+        S.Chosen = AndroidConfig.Get(this, "language");
 
         AndroidEnvironment.UnhandledExceptionRaiser += (_, e) =>
         {

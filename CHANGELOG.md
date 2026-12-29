@@ -5,6 +5,23 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.29.16 — Entrar en la web desde Internet y «Acerca de»
+
+### Añadido
+- **Cuenta `admin` para la web**, con contraseña al azar de 20 caracteres. La crea `install-service.ps1`,
+  `RemoteSocServer.exe --new-web-password` o `POST /api/web-password` (clave de acceso y cuenta de gestión). Se enseña una vez y
+  solo se guarda derivada (PBKDF2-SHA512). Al crearla, la web contesta también a Internet; `Web:LocalOnly` la deja en la red local.
+- «Acerca de» (versión, contacto, idioma, privacidad, licencia y aviso legal), novedades y guía paso a paso en la web y Android;
+  «Acerca de» y guía en Windows.
+- Español e inglés, con su bandera, elegibles en la web y en Android.
+- Ver la contraseña que se escribe, también en la web.
+- `PRIVACY.md` y `THIRD-PARTY-NOTICES.md`.
+
+### Cambiado
+- Con la cuenta `admin` creada, en la web ya no entra la cuenta de gestión; los programas la siguen usando.
+- Las sesiones de la web van aparte de las de los programas y se cierran al renovar la contraseña.
+- Novedades y textos legales salen de un solo sitio (`src/RemoteSoc.Protocol/Textos`).
+
 ## 2026.12.29.15 — Exportar para un solo dispositivo
 
 ### Añadido

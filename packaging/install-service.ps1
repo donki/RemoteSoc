@@ -58,6 +58,8 @@ if ($RelayPort) { $cfg.Relay.Port     = $RelayPort }   else { $RelayPort = $cfg.
 if (-not $cfg.Api.User)         { $cfg.Api.User = "gestor" }
 if (-not $cfg.Api.Password)     { $cfg.Api.Password = New-Key 18 }
 if (-not $cfg.Server.AccessKey) { $cfg.Server.AccessKey = New-Key 24 }
+$adminFile = Join-Path $serverDir "remotesoc-web-admin.json"
+$webPassword = if (Test-Path $adminFile) { "" } else { (& $serverExe --new-web-password | Select-Object -Last 1).Trim() }
 [IO.File]::WriteAllText($cfgPath, ($cfg | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false))
 
 # Puertos libres: mejor decirlo ahora que un servicio que no arranca.
@@ -108,10 +110,12 @@ if (-not $print) { throw "RemoteSocServer no contesta en el puerto $ApiPort; mir
 Write-Host "`nListo. En Ajustes de cada cliente:" -ForegroundColor Cyan
 Write-Host "  Servidor:            https://<dirección de este equipo>:$ApiPort"
 Write-Host "  Huella:              $print"
-if ($HideKeys) { Write-Host "  Claves:              en $cfgPath" }
+Write-Host "  Web de gestión:      https://<dirección de este equipo>:$ApiPort  (usuario admin)"
+if ($HideKeys) { Write-Host "  Claves:              en $cfgPath; la de la web se crea con RemoteSocServer.exe --new-web-password" }
 else {
     Write-Host "  Clave de acceso:     $($cfg.Server.AccessKey)"
     Write-Host "  Usuario de gestión:  $($cfg.Api.User)  (solo en los gestores)"
     Write-Host "  Contraseña:          $($cfg.Api.Password)"
+    if ($webPassword) { Write-Host "  Contraseña de admin: $webPassword  (en la web; no se vuelve a enseñar)" }
 }
 Write-Host "Si hay un router delante, reenvía los puertos TCP $ApiPort y $RelayPort a este equipo."

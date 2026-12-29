@@ -4,6 +4,9 @@ using RemoteSocServer;
 // La usa la actualización del propio servidor para comprobar que el programa nuevo arranca aquí.
 if (args is ["--version"]) { Console.WriteLine(AppVersion.Current); return; }
 
+// Crea (o renueva) la contraseña de «admin» de la web y la enseña: no queda escrita en ningún sitio.
+if (args is ["--new-web-password"]) { Console.WriteLine(new WebAdmin(Path.Combine(AppContext.BaseDirectory, WebAdmin.FileName)).NewPassword()); return; }
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddWindowsService(o => o.ServiceName = "RemoteSocServer"); // solo actúa si lo lanza Windows como servicio
 
@@ -30,6 +33,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RegistryStore>();
+builder.Services.AddSingleton(sp => WebAdmin.From(sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<AttemptLimiter>();
 builder.Services.AddSingleton<PackagePublisher>();
@@ -103,6 +107,14 @@ app.MapPost("/api/login", (LoginRequest req, HttpContext http, RegistryStore sto
     log.LogInformation("Login OK para usuario '{User}'", req.User);
     return Results.Ok(new LoginResponse(token));
 });
+
+// Contraseña nueva para «admin» en la web, a distancia: se devuelve esta única vez.
+app.MapPost("/api/web-password", (HttpRequest http, RegistryStore store, WebAdmin admin) =>
+    RequireApiToken(http, store, () =>
+    {
+        log.LogWarning("Contraseña de la web renovada desde {Ip}", ClientIp(http.HttpContext));
+        return Results.Text(admin.NewPassword());
+    }));
 
 // --- Dispositivos ---
 

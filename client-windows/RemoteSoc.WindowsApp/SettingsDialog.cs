@@ -7,7 +7,7 @@ internal sealed class SettingsDialog : SocDialog
 {
     private readonly ClientConfig _cfg;
     private readonly Field _server, _key, _cert, _user, _password, _connection, _alias, _group;
-    private readonly ComboBox _language;
+    private readonly LanguageButtons _language;
     private readonly CheckBox _allowTunnels;
 
     private SettingsDialog(ClientConfig cfg) : base(L.T("Ajustes de RemoteSoc"), 500, 560)
@@ -21,10 +21,7 @@ internal sealed class SettingsDialog : SocDialog
         _connection = new Field(L.T("Contraseña para controlar este equipo"), cfg.ConnectionPassword, secret: true);
         _alias = new Field(L.T("Nombre de este equipo"), cfg.Alias);
         _group = new Field(L.T("Grupo"), cfg.Group);
-        _language = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Font = Theme.Body,
-            BackColor = Theme.Current.PageBackground, ForeColor = Theme.Current.TextPrimary, AccessibleName = L.T("Idioma") };
-        _language.Items.AddRange([L.T("Idioma de Windows"), "Español", "English"]);
-        _language.SelectedIndex = cfg.Language switch { "es" => 1, "en" => 2, _ => 0 };
+        _language = new LanguageButtons();
 
         _allowTunnels = new CheckBox { Text = L.T("Permitir túneles: quien controle este equipo podrá llegar a otros de su red"), Checked = cfg.AllowTunnels,
             Height = 48, ForeColor = Theme.Current.TextPrimary, BackColor = Color.Transparent };
@@ -59,7 +56,7 @@ internal sealed class SettingsDialog : SocDialog
         cfg.AllowTunnels = d._allowTunnels.Checked;
         if (d._alias.Box.Text.Trim() is { Length: > 0 } alias) cfg.Alias = alias;
         cfg.Group = d._group.Box.Text.Trim();
-        cfg.Language = d._language.SelectedIndex switch { 1 => "es", 2 => "en", _ => "" };
+        if (d._language.Selected != L.Language) cfg.Language = d._language.Selected;   // sin tocarlo, sigue el de Windows
         cfg.Save();
         return true;
     }

@@ -48,7 +48,7 @@ public sealed class RemoteForm : ChromeForm
         _statusPill = AddCaptionStatus();
         AddCaptionButton(Glyphs.Settings, L.T("Ajustes"), (_, _) => OpenSettings(), "Settings");
         AddCaptionButton(Glyphs.Cloud, L.T("Configuración en la nube"), (_, _) => OpenCloud(), "Cloud");
-        AddCaptionButton(Glyphs.News, L.T("Novedades"), (_, _) => NewsDialog.Open(), "News");
+        AddCaptionButton(Glyphs.Info, L.T("Acerca de RemoteSoc"), (_, _) => OpenAbout(), "About");
         SetPill(false);
 
         BuildContent();
@@ -213,6 +213,8 @@ public sealed class RemoteForm : ChromeForm
         menu.Items.Add(SocMenu.Item(L.T("Ajustes"), Glyphs.Settings, (_, _) => OpenSettings()));
         menu.Items.Add(SocMenu.Item(L.T("Configuración en la nube"), Glyphs.Cloud, (_, _) => OpenCloud()));
         menu.Items.Add(SocMenu.Item(L.T("Novedades"), Glyphs.News, (_, _) => NewsDialog.Open()));
+        menu.Items.Add(SocMenu.Item(L.T("Guía"), Glyphs.Guide, (_, _) => OpenGuide()));
+        menu.Items.Add(SocMenu.Item(L.T("Acerca de RemoteSoc"), Glyphs.Info, (_, _) => OpenAbout()));
         menu.Items.Add(SocMenu.Separator());
         menu.Items.Add(SocMenu.Item(L.T("Salir"), SocMenu.GlyphExit, (_, _) => { _reallyExit = true; Close(); }));
 
@@ -241,10 +243,25 @@ public sealed class RemoteForm : ChromeForm
         WindowState = FormWindowState.Normal;
         Activate();
         BringToFront();
-        if (UiHooks.DialogShown is null) NewsDialog.ShowIfNew(_cfg);
+        if (UiHooks.DialogShown is null) Welcome(_cfg, GuideSteps);
     }
 
     private void OpenSettings() => EditSettings(_cfg, () => { _reallyExit = true; Close(); });
+    /// <summary>Los ajustes abiertos desde la guía: si se guardan, el programa se reinicia y la guía se cierra.</summary>
+    private bool SettingsFromGuide() => !EditSettings(_cfg, () => { _reallyExit = true; Close(); });
+
+    private IReadOnlyList<GuideStep> GuideSteps() =>
+    [
+        ServerStep(_cfg, SettingsFromGuide),
+        PasswordStep(_cfg, SettingsFromGuide),
+        StartupStep(_cfg, SetAutoStart),
+        new(L.T("Funcionar también sin sesión iniciada"), L.T("Instala RemoteSoc como servicio de Windows: el equipo se puede controlar aunque nadie haya entrado. Pide permiso de administrador."), true,
+            () => UiHooks.ServiceInstalled(), Glyphs.Remote, L.T("Instalar el servicio"), () => { AgentServiceSetup.Elevate(AgentServiceSetup.InstallArg); return true; }),
+    ];
+
+    private void OpenGuide() => GuideDialog.Open(_cfg, GuideSteps());
+    private void OpenAbout() => ShowAbout(_cfg, GuideSteps, () => { _reallyExit = true; Close(); });
+
     private void OpenCloud() => EditCloud(_cfg, () => { _reallyExit = true; Close(); });
 
     private void HideToTray()

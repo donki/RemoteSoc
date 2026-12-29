@@ -1,19 +1,21 @@
 'use strict';
 // Web de gestión de RemoteSoc: lista de equipos, contraseñas, exportación y control desde el navegador.
 
-const es = !navigator.language || navigator.language.toLowerCase().startsWith('es');
+// Idioma: el elegido en este navegador; si no, el suyo.
+const memory = { get: k => { try { return localStorage.getItem('remotesoc-' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('remotesoc-' + k, v); } catch { } } };
+const es = memory.get('language') ? memory.get('language') === 'es' : /^(es|ca|gl|eu)\b/i.test(navigator.language || 'es');
 const T = (a, b) => es ? a : b;
 const $ = s => document.querySelector(s);
 document.documentElement.lang = es ? 'es' : 'en';
 
 const words = {
-  login: T('Entrar en la gestión', 'Sign in to manage'), user: T('Usuario de gestión', 'Management user'),
+  login: T('Entrar en la gestión', 'Sign in to manage'), user: T('Usuario', 'User'),
   password: T('Contraseña', 'Password'), enter: T('Entrar', 'Sign in'), cancel: T('Cancelar', 'Cancel'),
 };
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = words[e.dataset.t];
 const names = {
   refresh: T('Actualizar la lista', 'Refresh the list'), export: T('Exportar contraseñas y datos del servidor', 'Export passwords and server data'), logout: T('Salir', 'Sign out'),
-  cad: 'Ctrl+Alt+Supr', win: T('Tecla Windows', 'Windows key'), keys: T('Teclado', 'Keyboard'), full: T('Pantalla completa', 'Full screen'),
+  about: T('Acerca de RemoteSoc', 'About RemoteSoc'), cad: 'Ctrl+Alt+Supr', win: T('Tecla Windows', 'Windows key'), keys: T('Teclado', 'Keyboard'), full: T('Pantalla completa', 'Full screen'),
   leave: T('Terminar la sesión', 'End the session'), screen: T('Pantalla', 'Screen'), quality: T('Calidad de la imagen', 'Image quality'), typing: T('Teclado', 'Keyboard'),
 };
 if (!es) names.cad = 'Ctrl+Alt+Del';
@@ -26,6 +28,42 @@ function icon(id) {
   return svg;
 }
 function el(tag, cls, ...children) { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...children); return e; }
+
+function button(ic, name, click, cls = 'outline') {
+  const b = el('button', cls, icon(ic), el('span', '', name));
+  b.type = 'button';
+  b.addEventListener('click', click);
+  return b;
+}
+
+/** Botones de idioma con su bandera; el elegido, relleno. */
+function languages() {
+  return [['es', 'Español'], ['en', 'English']].map(([code, name]) => {
+    const active = (code === 'es') === es;
+    const b = button(code, name, () => { if (!active) { memory.set('language', code); location.reload(); } }, active ? 'primary' : 'outline');
+    b.firstChild.classList.add('flag');
+    b.setAttribute('aria-pressed', active); b.lang = code;
+    return b;
+  });
+}
+$('.languages').append(...languages());
+
+// El ojo de las contraseñas.
+const eyes = new Map();
+for (const box of document.querySelectorAll('.secret')) {
+  const field = box.querySelector('input'), eye = el('button', 'icon', icon('eye'));
+  const show = visible => {
+    field.type = visible ? 'text' : 'password';
+    eye.replaceChildren(icon(visible ? 'hide' : 'eye'));
+    eye.title = visible ? T('Ocultar la contraseña', 'Hide password') : T('Ver la contraseña', 'Show password');
+    eye.setAttribute('aria-label', eye.title);
+  };
+  eye.type = 'button';
+  eye.addEventListener('click', e => { e.preventDefault(); show(field.type === 'password'); field.focus(); });
+  box.append(eye);
+  eyes.set(field, secret => { eye.hidden = !secret; if (secret) show(false); else field.type = 'text'; });
+  eyes.get(field)(true);
+}
 
 async function call(path, body) {
   const r = await fetch('/web/' + path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -48,7 +86,7 @@ $('#login').addEventListener('submit', async e => {
   error.textContent = ''; button.disabled = true;
   try {
     const r = await call('login', { user: f.elements.user.value.trim(), password: f.elements.password.value });
-    if (r.ok) { f.elements.password.value = ''; await load(); }
+    if (r.ok) { f.elements.password.value = ''; eyes.get(f.elements.password)(true); await load(); welcome(); }
     else error.textContent = r.status === 429 ? T('Demasiados intentos. Espera cinco minutos.', 'Too many attempts. Wait five minutes.')
       : r.status === 401 ? T('El usuario o la contraseña no son correctos.', 'Wrong user or password.') : failed();
   } catch { error.textContent = failed(); }
@@ -58,7 +96,7 @@ $('#logout').addEventListener('click', async () => { try { await call('logout', 
 
 // --- Lista ---
 
-let shown = '', fingerprint = '';
+let shown = '', fingerprint = '', known = [];
 async function load() {
   let data;
   try { const r = await call('devices'); if (!r.ok) return; data = await r.json(); }
@@ -66,7 +104,8 @@ async function load() {
   $('#login').hidden = true;
   $('#devices').hidden = $('#tools').hidden = false;
   $('#who').textContent = `${data.user} · v${data.version}`;
-  const n = data.devices.length;
+  known = data.devices;
+  const n = known.length;
   $('#count').textContent = n === 0 ? T('No hay ningún equipo conectado.', 'No computers online.') : n === 1 ? T('1 equipo conectado', '1 computer online') : n + T(' equipos conectados', ' computers online');
   fingerprint = data.fingerprint;
   const now = JSON.stringify(data.devices);
@@ -115,7 +154,7 @@ function ask({ title, text = '', field, value = '', secret = false, check, check
   d.querySelector('.text').textContent = text;
   d.querySelector('.field').hidden = field === undefined;
   d.querySelector('.field span').textContent = field ?? '';
-  input.type = secret ? 'password' : 'text'; input.value = value; input.readOnly = readOnly; input.autocomplete = secret ? 'new-password' : 'off';
+  eyes.get(input)(secret); input.value = value; input.readOnly = readOnly; input.autocomplete = secret ? 'new-password' : 'off';
   d.querySelector('.check').hidden = check === undefined;
   d.querySelector('.check span').textContent = check ?? '';
   box.checked = checked;
@@ -126,7 +165,7 @@ function ask({ title, text = '', field, value = '', secret = false, check, check
     const m = modes[mode.selectedIndex];
     d.querySelector('.text').textContent = m.text;
     d.querySelector('.field span').textContent = m.field;
-    input.type = m.secret ? 'password' : 'text'; input.autocomplete = m.secret ? 'new-password' : 'off'; input.value = ''; error.textContent = '';
+    eyes.get(input)(!!m.secret); input.autocomplete = m.secret ? 'new-password' : 'off'; input.value = ''; error.textContent = '';
   };
   d.querySelector('.yes').textContent = yes;
   error.textContent = '';
@@ -182,10 +221,90 @@ $('#export').addEventListener('click', () => ask({
     a.href = URL.createObjectURL(await r.blob());
     a.download = 'remotesoc.socconf';
     a.click();
+    memory.set('exported', 1);
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     if (mode === 0) $('#count').textContent = T('Exportado. Si el dispositivo pregunta por la huella del servidor, es: ', 'Exported. If the device asks about the server fingerprint, it is: ') + fingerprint;
   },
 }));
+
+// --- Acerca de, novedades y guía ---
+
+function panel(title, content, ...buttons) {
+  const d = $('#info');
+  d.querySelector('h2').textContent = title;
+  d.querySelector('.content').replaceChildren(...content);
+  d.querySelector('.content').scrollTop = 0;
+  d.querySelector('.buttons').replaceChildren(...buttons);
+  if (!d.open) d.showModal();
+}
+const closePanel = () => button('ok', T('Cerrar', 'Close'), () => $('#info').close(), 'primary');
+const section = (title, lines, item) => [el('h3', '', title), ...(item ? [el('ul', '', ...lines.map(l => el('li', '', l)))] : lines.map(l => el('p', '', l)))];
+
+let texts = null;
+async function readTexts() {
+  if (!texts) { const r = await call('texts/' + (es ? 'es' : 'en')); if (r.ok) texts = await r.json(); }
+  return texts;
+}
+
+async function about() {
+  try { if (!await readTexts()) return; } catch { $('#count').textContent = failed(); return; }
+  const go = (url, tab) => () => { if (tab) open(url, '_blank', 'noopener'); else location.href = url; };
+  const logo = el('img'); logo.src = '/web/icon.png'; logo.alt = ''; logo.width = logo.height = 56;
+  panel(names.about, [
+    el('div', 'brand', logo, el('div', '', el('b', '', 'RemoteSoc'), el('span', '', `v${texts.version} · Socratic`))),
+    el('p', '', T('Control remoto de tus equipos con tu propio servidor.', 'Remote control of your computers with your own server.')),
+    el('div', 'choices', button('news', T('Novedades', "What's new"), news), button('guide', T('Guía', 'Guide'), () => guide(0)),
+      button('code', T('Código en GitHub', 'Code on GitHub'), go(texts.source, true)), button('mail', T('Contacto', 'Contact'), go('mailto:' + texts.contact))),
+    el('h3', '', T('Idioma', 'Language')), el('div', 'choices', ...languages()),
+    ...texts.legal.flatMap(s => section(s.title, s.lines)),
+  ], closePanel());
+}
+$('#about').addEventListener('click', about);
+
+async function news() {
+  try { if (!await readTexts()) return; } catch { return; }
+  memory.set('seen', texts.version);
+  panel(T('Novedades de RemoteSoc', "What's new in RemoteSoc"), texts.news.flatMap(s => section('v' + s.title, s.lines, true)), closePanel());
+}
+
+const steps = [
+  { title: T('Pon RemoteSoc en un equipo', 'Put RemoteSoc on a computer'),
+    text: T('Instálalo en cada equipo que quieras controlar y pon en sus Ajustes la dirección de este servidor y la clave de acceso. Al conectarse aparece en la lista.',
+      'Install it on each computer you want to control, and enter the address of this server and the access key in its Settings. Once connected, it shows up in the list.'),
+    done: () => known.length > 0, button: ['download', T('Descargar RemoteSoc', 'Download RemoteSoc'), () => open(texts.source + '/releases/latest', '_blank', 'noopener')] },
+  { title: T('Controla un equipo desde aquí', 'Control a computer from here'),
+    text: T('El botón de la pantalla abre el escritorio de ese equipo en el navegador, con teclado, ratón y portapapeles.', 'The screen button opens the desktop of that computer in the browser, with keyboard, mouse and clipboard.'),
+    done: () => memory.get('controlled'), button: ['control', T('Ir a la lista', 'Go to the list'), () => $('#info').close()] },
+  { title: T('Lleva las contraseñas a tus programas', 'Take the passwords to your programs'), optional: true,
+    text: T('Exporta las contraseñas de los equipos cifradas para un solo dispositivo y ábrelas en RemoteSoc para Windows o Android.', 'Export the passwords of the computers encrypted for a single device and open them in RemoteSoc for Windows or Android.'),
+    done: () => memory.get('exported'), button: ['download', T('Exportar', 'Export'), () => { $('#info').close(); $('#export').click(); }] },
+  { title: T('Ordena los equipos en grupos', 'Sort the computers into groups'), optional: true,
+    text: T('El botón de la carpeta de cada equipo lo mueve a un grupo.', 'The folder button of each computer moves it to a group.'),
+    done: () => known.some(d => d.group), button: ['group', T('Ir a la lista', 'Go to the list'), () => $('#info').close()] },
+];
+let step = -1;
+async function guide(i) {
+  try { if (!await readTexts()) return; } catch { return; }
+  memory.set('guide', 1);
+  step = i;
+  const s = steps[i], done = s.done();
+  panel(T('Guía', 'Guide') + ` · ${i + 1}/${steps.length}`, [
+    el('h3', '', s.title), el('p', 'state' + (done ? ' done' : ''), done ? T('Hecho', 'Done') : s.optional ? T('Opcional', 'Optional') : T('Pendiente', 'Pending')),
+    el('p', '', s.text), el('div', 'choices', button(...s.button))],
+    ...(i ? [button('back', T('Anterior', 'Back'), () => guide(i - 1))] : []),
+    i < steps.length - 1 ? button('next', T('Siguiente', 'Next'), () => guide(i + 1), 'primary') : closePanel());
+}
+$('#info').addEventListener('close', () => { step = -1; });
+// Al volver de otra pestaña se comprueba otra vez cómo está el paso.
+document.addEventListener('visibilitychange', async () => { if (!document.hidden && step >= 0) { await load(); if (step >= 0) guide(step); } });
+
+/** La primera vez, la guía; tras una versión nueva, las novedades. */
+async function welcome() {
+  if ($('#devices').hidden) return;
+  try { if (!await readTexts()) return; } catch { return; }
+  if (!memory.get('guide')) { memory.set('seen', texts.version); guide(0); }
+  else if (memory.get('seen') !== texts.version) news();
+}
 
 // --- Control remoto ---
 
@@ -240,7 +359,7 @@ async function receive(v) {
       const img = await createImageBitmap(new Blob([body.subarray(9)], { type: 'image/jpeg' }));
       if (canvas.width !== img.width || canvas.height !== img.height) { canvas.width = img.width; canvas.height = img.height; }
       g.drawImage(img, 0, 0); img.close();
-      if (!gotImage) { gotImage = true; state(''); }
+      if (!gotImage) { gotImage = true; memory.set('controlled', 1); state(''); }
       break;
     }
     case M.VideoPatch: {
@@ -397,4 +516,4 @@ typing.addEventListener('paste', e => {
 typing.addEventListener('blur', releaseKeys);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
 
-load().then(() => { if ($('#devices').hidden) showLogin(); });
+load().then(() => { if ($('#devices').hidden) showLogin(); else welcome(); });

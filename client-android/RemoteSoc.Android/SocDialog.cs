@@ -62,7 +62,7 @@ internal sealed class SocDialog
     public void Close() => _dialog.Dismiss();
 
     /// <summary>Enseña el cuadro. <paramref name="accept"/> devuelve si se puede cerrar.</summary>
-    public void Show(string acceptName, Func<bool> accept, bool cancel = true)
+    public void Show(string acceptName, Func<bool> accept, bool cancel = true, int icon = 0)
     {
         _buttons.AddView(new View(_context), new LinearLayout.LayoutParams(0, 1, 1f));
         if (cancel)
@@ -71,7 +71,7 @@ internal sealed class SocDialog
             no.Click += (_, _) => _dialog.Dismiss();
             _buttons.AddView(no);
         }
-        var yes = AndroidTheme.IconButton(_context, Resource.Drawable.ic_check, acceptName, Color.White);
+        var yes = AndroidTheme.IconButton(_context, icon == 0 ? Resource.Drawable.ic_check : icon, acceptName, Color.White);
         yes.Background = new RippleDrawable(ColorStateList.ValueOf(Color.Argb(0x40, 0xFF, 0xFF, 0xFF)), AndroidTheme.Rounded(AndroidTheme.Primary, Dp(12)), null);
         yes.LayoutParameters = new LinearLayout.LayoutParams(Dp(72), Dp(48)) { LeftMargin = Dp(8), RightMargin = Dp(8) };
         yes.Click += (_, _) => { if (accept()) _dialog.Dismiss(); };
@@ -99,8 +99,38 @@ internal sealed class SocDialog
         Body.AddView(group);
     }
 
+    /// <summary>Un texto del cuadro; los títulos, en índigo y negrita.</summary>
+    public TextView AddText(string text, bool heading = false)
+    {
+        var t = new TextView(_context) { Text = text, TextSize = heading ? 16 : 15 };
+        t.SetTextColor(heading ? AndroidTheme.PrimaryText(_context) : AndroidTheme.Text(_context));
+        if (heading) t.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
+        t.SetPadding(0, Dp(heading ? 12 : 2), Dp(8), Dp(4));
+        Body.AddView(t);
+        return t;
+    }
+
+    /// <summary>«Español» y «English» con su bandera; el elegido, relleno.</summary>
+    public void AddLanguages(Action<string> chosen)
+    {
+        var row = new LinearLayout(_context) { Orientation = Orientation.Horizontal };
+        foreach (var (code, name, flag) in new[] { ("es", "Español", Resource.Drawable.ic_flag_es), ("en", "English", Resource.Drawable.ic_flag_us) })
+        {
+            bool active = code == S.Language;
+            var b = new TextView(_context) { Text = name, TextSize = 15, Gravity = GravityFlags.Center, CompoundDrawablePadding = Dp(8), Clickable = true, Focusable = true, Selected = active };
+            b.SetTextColor(active ? Color.White : AndroidTheme.PrimaryText(_context));
+            b.SetCompoundDrawablesRelativeWithIntrinsicBounds(flag, 0, 0, 0);
+            b.SetPadding(Dp(12), 0, Dp(12), 0);
+            b.SetMinHeight(Dp(48));
+            b.Background = active ? AndroidTheme.Rounded(AndroidTheme.Primary, Dp(10)) : AndroidTheme.Rounded(AndroidTheme.Surface(_context), Dp(10), AndroidTheme.Divider(_context), Math.Max(1, Dp(1)));
+            b.Click += (_, _) => { if (!active) { _dialog.Dismiss(); chosen(code); } };
+            row.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) { RightMargin = Dp(8), TopMargin = Dp(6) });
+        }
+        Body.AddView(row);
+    }
+
     /// <summary>Fila con icono que cierra el cuadro y hace algo.</summary>
-    public void AddAction(int icon, string name, Action click)
+    public void AddAction(int icon, string name, Action click, bool close = true)
     {
         var row = new TextView(_context) { Text = name, TextSize = 16, Gravity = GravityFlags.CenterVertical, CompoundDrawablePadding = Dp(16) };
         row.SetTextColor(AndroidTheme.Text(_context));
@@ -110,7 +140,7 @@ internal sealed class SocDialog
         var ripple = new global::Android.Util.TypedValue();
         _context.Theme!.ResolveAttribute(global::Android.Resource.Attribute.SelectableItemBackground, ripple, true);
         row.SetBackgroundResource(ripple.ResourceId);
-        row.Click += (_, _) => { _dialog.Dismiss(); click(); };
+        row.Click += (_, _) => { if (close) _dialog.Dismiss(); click(); };
         Body.AddView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
     }
 

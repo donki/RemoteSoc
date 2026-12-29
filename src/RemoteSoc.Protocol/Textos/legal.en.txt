@@ -1,0 +1,13 @@
+# Privacy
+RemoteSoc collects no data, has no ads and sends no statistics to anyone. Everything stays between your devices and your own server.
+While computers are connected, the server knows the name, address and connection password of each one. It does not write the passwords to disk.
+Between two programs, the picture, keyboard and files are encrypted end to end. If you control a computer from the server web page, the picture passes through the server decrypted.
+The program asks your server and GitHub whether there is a new version. Saving the settings in Google Drive or OneDrive is optional, and they are encrypted with your passphrase.
+# License
+Free software under the MIT license. You can use, copy, modify and distribute it as long as you keep the license notice.
+MIT License · Copyright © 2026 Socratic
+# Legal notice
+The software is provided “as is”, without warranty of any kind, express or implied.
+In no event shall the authors be liable for any claim, damages or other liability arising from the use of the software.
+Use at your own risk: by using RemoteSoc you release the developer from all liability.
+Only control computers that are yours or that you are allowed to control.

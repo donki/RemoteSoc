@@ -81,6 +81,11 @@ internal static class Glyphs
     public const string Download = "\uE896";
     public const string Delete = "\uE74D";
     public const string Save = "\uE74E";
+    public const string Guide = "\uE9D5";       // CheckList
+    public const string Code = "\uE943";
+    public const string Mail = "\uE715";
+    public const string Back = "\uE72B";
+    public const string Next = "\uE72A";
     public const string Remote = "\uE8AF";      // Remote
 }
 
@@ -112,7 +117,12 @@ internal sealed class SocButton : Button
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public string Glyph { get; set; }
-    public ButtonKind Kind { get; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public ButtonKind Kind { get; set; }
+
+    /// <summary>Bandera en lugar de icono: "es" o "en" (General 6.2).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string Flag { get; set; } = "";
 
     public override Size GetPreferredSize(Size proposed)
     {
@@ -159,7 +169,8 @@ internal sealed class SocButton : Button
         if (Glyph.Length > 0)
         {
             x = LogicalToDeviceUnits(14);
-            TextRenderer.DrawText(e.Graphics, Glyph, Theme.Icons, new Rectangle(x, 0, LogicalToDeviceUnits(18), Height), fore, fill, flags);
+            if (Flag.Length > 0) Flags.Draw(e.Graphics, Flag, new Rectangle(x - LogicalToDeviceUnits(3), (Height - LogicalToDeviceUnits(14)) / 2, LogicalToDeviceUnits(21), LogicalToDeviceUnits(14)));
+            else TextRenderer.DrawText(e.Graphics, Glyph, Theme.Icons, new Rectangle(x, 0, LogicalToDeviceUnits(18), Height), fore, fill, flags);
             x += LogicalToDeviceUnits(24);
         }
         TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(x, 0, Width - x - 4, Height), fore, fill, flags | TextFormatFlags.EndEllipsis);

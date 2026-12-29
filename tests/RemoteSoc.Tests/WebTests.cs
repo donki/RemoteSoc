@@ -99,6 +99,71 @@ public sealed class WebTests
         }
     }
 
+    [Fact]
+    public async Task Con_contrasena_de_admin_se_entra_desde_Internet_y_solo_con_esa_cuenta()
+    {
+        using var dir = new TempDir();
+        var admin = new WebAdmin(dir.File("admin.json"));
+        await using var f = Server(("Web:Internet", "false"), ("Web:AdminFile", dir.File("admin.json")));   // sin IP de origen: cuenta como de fuera
+        var http = Browser(f);
+        Assert.Equal("RemoteSocServer up", await http.GetStringAsync("/"));
+
+        var password = admin.NewPassword();
+        Assert.Equal(20, password.Length);
+        Assert.DoesNotContain(password, File.ReadAllText(dir.File("admin.json")));
+        Assert.Contains("id=\"login\"", await http.GetStringAsync("/"));
+        // En las pruebas la cuenta de gestión también se llama admin: aquí ya no vale su contraseña.
+        foreach (var (user, tried) in new[] { (ServerHost.User, ServerHost.Pass), ("gestor", password), ("admin", ""), ("admin", password + "x") })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await http.PostAsJsonAsync("/web/login", new LoginRequest(user, tried))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await http.PostAsJsonAsync("/web/login", new LoginRequest("admin", password))).StatusCode);
+        Assert.Equal("admin", (await http.GetFromJsonAsync<JsonElement>("/web/devices")).GetProperty("user").GetString());
+
+        // Los programas siguen entrando con la cuenta de gestión, y con ella se renueva la de la web.
+        var api = f.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.PostAsync("/api/web-password", null)).StatusCode);
+        api.DefaultRequestHeaders.Add(ApiHeaders.AccessKey, "clave-acceso");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.PostAsync("/api/web-password", null)).StatusCode);
+        var token = (await (await api.PostAsJsonAsync("/api/login", new LoginRequest(ServerHost.User, ServerHost.Pass))).Content.ReadFromJsonAsync<LoginResponse>())!.ApiToken;
+        api.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        var renewed = await (await api.PostAsync("/api/web-password", null)).Content.ReadAsStringAsync();
+        Assert.True(admin.IsValid("admin", renewed));
+        Assert.False(admin.IsValid("admin", password));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/web/devices")).StatusCode);   // la sesión abierta con la anterior
+
+        // Un fichero dañado cierra la puerta en vez de abrirla.
+        File.WriteAllText(dir.File("admin.json"), "{}");
+        Assert.False(admin.IsValid("admin", renewed));
+    }
+
+    [Fact]
+    public async Task Con_admin_tambien_se_puede_dejar_solo_en_la_red_propia()
+    {
+        using var dir = new TempDir();
+        new WebAdmin(dir.File("admin.json")).NewPassword();
+        await using var f = Server(("Web:Internet", "false"), ("Web:LocalOnly", "true"), ("Web:AdminFile", dir.File("admin.json")));
+        Assert.Equal("RemoteSocServer up", await Browser(f).GetStringAsync("/"));
+    }
+
+    [Fact]
+    public async Task Novedades_y_textos_legales_en_los_dos_idiomas()
+    {
+        await using var f = Server();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Browser(f).GetAsync("/web/texts/es")).StatusCode);
+        var http = await SignedIn(f);
+        foreach (var (language, legal) in new[] { ("es", "Aviso legal"), ("en", "Legal notice"), ("fr", "Legal notice") })
+        {
+            var t = await http.GetFromJsonAsync<JsonElement>("/web/texts/" + language);
+            Assert.Equal(AppVersion.Current, t.GetProperty("version").GetString());
+            Assert.Equal(AppVersion.Current, t.GetProperty("news")[0].GetProperty("title").GetString());
+            Assert.Equal(legal, t.GetProperty("legal")[2].GetProperty("title").GetString());
+        }
+        var (es, en) = (AppTexts.Legal("es"), AppTexts.Legal("en"));
+        Assert.Equal(es.Select(s => s.Lines.Count), en.Select(s => s.Lines.Count));
+        Assert.All(es.Concat(en), s => Assert.NotEmpty(s.Lines));
+        Assert.Contains("tal como está", es[2].Lines[0]);
+        Assert.Contains("as is", en[2].Lines[0]);
+    }
+
     [Theory]
     [InlineData("127.0.0.1", true)]
     [InlineData("10.1.2.3", true)]
@@ -285,7 +350,7 @@ public sealed class WebTests
         Add(f, "A", "clave-de-a", cert: SelfSignedCert.Fingerprint(cert));
         Add(f, "RED", "x", kind: ClientKind.Gateway);
         var store = f.Services.GetRequiredService<RegistryStore>();
-        var token = store.Login(new LoginRequest(ServerHost.User, ServerHost.Pass))!;
+        var token = store.OpenWeb("");
 
         await Assert.ThrowsAnyAsync<Exception>(() => Connect(f, "A", null, Origin, ct));
         await Assert.ThrowsAnyAsync<Exception>(() => Connect(f, "A", token, "https://otra.example", ct));
@@ -345,7 +410,7 @@ public sealed class WebTests
         using var dir = new TempDir();
         await using var f = Server(("Relay:Port", relay.Port().ToString()));
         Add(f, "A", "clave-de-a", cert: new string('a', 64));
-        var token = f.Services.GetRequiredService<RegistryStore>().Login(new LoginRequest(ServerHost.User, ServerHost.Pass));
+        var token = f.Services.GetRequiredService<RegistryStore>().OpenWeb("");
         using var browser = await Connect(f, "A", token, Origin, limit.Token);
         using var tcp = await relay.AcceptTcpClientAsync(limit.Token);
         await tcp.GetStream().ReadExactlyAsync(new byte[RelayProtocol.HandshakeSize], limit.Token);
