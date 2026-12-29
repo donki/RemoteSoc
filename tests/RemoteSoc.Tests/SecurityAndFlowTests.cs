@@ -243,6 +243,35 @@ public sealed class FlowTests
         Assert.Equal("a", net.Tried[^1]);
     }
 
+    [Fact]
+    public async Task Vuelve_a_la_direccion_preferida_cuando_contesta()
+    {
+        var net = new Reachable("b");
+        var probed = new List<string>();
+        using var http = new HttpClient(new FailoverHandler([new Uri("https://a:1"), new Uri("https://b:2")], net)
+        {
+            ProbeInterval = TimeSpan.Zero,
+            Probe = u => { lock (probed) probed.Add(u.Host); return Task.FromResult(net.Up.Contains(u.Host)); },
+        }) { BaseAddress = new Uri("https://a:1") };
+        await http.GetAsync("/");
+        await http.GetAsync("/");
+        await Until(() => probed.Count == 1);
+        await http.GetAsync("/");
+        Assert.Equal(["a", "b", "b", "b"], net.Tried);   // sigue caída: nadie espera por ella
+        await Until(() => probed.Count == 2);
+        net.Up.Add("a");
+        await http.GetAsync("/");
+        for (int i = 0; i < 100 && net.Tried[^1] != "a"; i++) { await Task.Delay(20); await http.GetAsync("/"); }
+        Assert.Equal("a", net.Tried[^1]);
+
+        async Task Until(Func<bool> done)
+        {
+            for (int i = 0; i < 200 && !Locked(); i++) await Task.Delay(10);
+            Assert.True(Locked());
+            bool Locked() { lock (probed) return done(); }
+        }
+    }
+
     [DllImport("kernel32")] private static extern IntPtr VirtualAlloc(IntPtr address, nint size, uint type, uint protect);
     [DllImport("kernel32")] private static extern bool VirtualProtect(IntPtr address, nint size, uint protect, out uint old);
     [DllImport("kernel32")] private static extern bool VirtualFree(IntPtr address, nint size, uint type);

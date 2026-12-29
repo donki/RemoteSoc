@@ -1,4 +1,4 @@
-# 2026.12.29.1
+# 2026.12.29.2
 The program is called RemoteSoc everywhere.
 New look, light or dark following Windows, with icons and cards like the other sOCratic programs.
 The picture is much smoother: only the areas that change are sent, and quality adapts to the connection.
@@ -6,6 +6,8 @@ A computer can have several server addresses (VPN and Internet) and uses the one
 Safer: access key, verified server certificate and a brake on password guessing.
 Files show how much has been sent, and one cut halfway is no longer taken as good.
 Settings and What's new from the window and from the icon next to the clock. Also in English.
+When control is denied, whoever asked for it is told clearly.
+The remote desktop is shown in full: the header no longer covers its top.
 # 2026.12.07.1
 Right-click in text boxes: Cut, Copy, Paste and Select all.
 One click on the icon next to the clock opens the window.

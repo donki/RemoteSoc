@@ -236,15 +236,18 @@ public class ViewerActivity : Activity
                 using var relay = await RelayConnection.OpenAsync(ticket, _cts.Token);
                 await _viewer.RunAsync(relay.Stream, _cts.Token);
             });
-            if (!_closing) Ended(S.T("El equipo remoto cerró la sesión", "The remote computer closed the session"));
+            if (!_closing) Ended(_connected ? S.T("El equipo remoto cerró la sesión", "The remote computer closed the session") : NotAllowed);
         }
         catch (Exception) when (_closing) { /* cierre local en curso */ }
         catch (Exception ex)
         {
             global::Android.Util.Log.Warn("RemoteSoc", $"La sesión se ha cortado: {ex}");
-            Ended(S.T("La sesión se ha cortado", "The session was interrupted"));
+            Ended(_connected ? S.T("La sesión se ha cortado", "The session was interrupted") : NotAllowed);
         }
     }
+
+    // Sin haber recibido imagen: han pulsado Denegar o nadie ha contestado a la petición.
+    private static string NotAllowed => S.T("El equipo remoto no ha aceptado el control", "The remote computer did not allow the control");
 
     private bool _ended;
     private void Ended(string text) => RunOnUiThread(() => { _ended = true; SessionService.Stop(this); SetState(text, AndroidTheme.HeaderBad); });

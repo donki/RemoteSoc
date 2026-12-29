@@ -1,19 +1,50 @@
-# RemoteSoc (RemoteSoc)
+# RemoteSoc
 
-Acceso y control remoto self-hosted: servidor de señalización y API (`src/RemoteSocServer`), relay nativo
-(`src/RemoteSocRelay`), cliente de Windows (`client-windows`) y cliente de Android (`client-android`).
+Acceso y control remoto con servidor propio: se ve y se maneja otro equipo desde Windows o desde Android,
+sin pasar por servidores de terceros. El repositorio tiene el servidor de señalización y API
+(`src/RemoteSocServer`), el relay nativo (`src/RemoteSocRelay`), el cliente de Windows (`client-windows`:
+gestor, que controla, y remoto, que se deja controlar) y el cliente de Android (`client-android`).
 Cambios en [CHANGELOG.md](CHANGELOG.md); paquetes en las releases del repositorio.
+
+## Instalar
+
+1. **Servidor** (un Windows que esté siempre encendido): descomprimir `server\` y ejecutar
+   `install-service.ps1` como administrador. Crea dos servicios automáticos, abre el cortafuegos y la primera
+   vez genera las claves; al acabar escribe lo que hay que poner en los clientes. Volver a ejecutarlo
+   actualiza y conserva claves, certificado y puertos. Con `-ApiPort` y `-RelayPort` se eligen otros puertos.
+2. **Router o cortafuegos**: redirigir al servidor dos puertos TCP, el de la API (21114) y el del relay (21117).
+3. **Clientes**: en Ajustes, la dirección del servidor, la clave de acceso y la huella del certificado. La
+   dirección admite varias separadas por «;» (la de la VPN y la de Internet), por orden de preferencia: se usa la
+   primera que contesta y se vuelve a las anteriores en cuanto contestan. En Android se puede pegar la
+   configuración entera.
+
+Los clientes se actualizan solos con lo que el servidor tenga en `updates\`.
+
+## Seguridad
+
+- Todo va cifrado: la API por HTTPS y cada sesión con su propio TLS de extremo a extremo entre los dos equipos (el
+  relay solo ve bytes cifrados). Se comprueba la huella de los dos certificados.
+- Hacen falta tres cosas para controlar un equipo: la clave de acceso del servidor, el usuario de gestión y la
+  contraseña de conexión del equipo. Tras varios intentos con claves malas, el servidor deja de contestar cinco minutos.
+- Las claves se guardan cifradas con la cuenta de Windows. Los servicios corren con una cuenta sin privilegios.
+- Los paquetes publicados no llevan claves ni direcciones.
+
+## Preparar los paquetes
+
+```
+pwsh packaging/build-dist.ps1                                   # paquetes sin claves, para publicar
+pwsh packaging/build-dist.ps1 -PrivateConfig C:\ruta\claves.json # listos para un servidor concreto: NO publicar
+```
 
 ## Pruebas
 
-A 2026-12-07: **174 pruebas** (173 pasan, también `WindowsAppTests`, que abre las ventanas, 0 fallan; 1 omitida: la de extremo a extremo con
-`RemoteSocRelay.exe`, que solo corre con `REMOTESOC_E2E_RELAY=1`). El banco tarda **unos 19 s** (`dotnet test
---no-build`, con cobertura y el equipo cargado).
+A 2026-12-29: **195 pruebas**, todas correctas (193 en una pasada normal; dos necesitan el relay compilado y corren
+con `REMOTESOC_E2E_RELAY=1`: el paso de bytes y una sesión completa con imagen). El banco tarda **unos 6 s**
+(`dotnet test --no-build`; 12 s con cobertura).
 
-- Cobertura sobre toda la app: **53,7 %** (1708 de 3181 líneas ejecutables de C#; antes 50,8 % con
-  el script propio). Falta sobre todo el cliente Android (no corre fuera de Android), las sesiones de
-  vídeo con el núcleo nativo (captura DXGI y códec) y la ventana del agente; el plan para llegar al
-  90 % está en la lista de tareas.
+- Cobertura sobre toda la app: **57,9 %** (2328 de 4018 líneas ejecutables de C#). Falta sobre todo el
+  cliente Android (no corre fuera de Android) y la parte del visor y del remoto que necesita una sesión
+  de vídeo viva.
 - Las ventanas WinForms se prueban de verdad en un hilo STA: la del gestor contra el servidor en
   proceso, los diálogos, el cromo, el arranque con Windows, el aviso de errores, el portapapeles y
   el actualizador. Lo que va a Windows o a la red pasa por `UiHooks` (dobles en las pruebas): ni

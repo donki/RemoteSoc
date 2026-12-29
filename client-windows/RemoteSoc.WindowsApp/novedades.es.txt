@@ -1,4 +1,4 @@
-# 2026.12.29.1
+# 2026.12.29.2
 El programa se llama RemoteSoc en todas partes.
 Aspecto nuevo, claro u oscuro según Windows, con iconos y tarjetas como el resto de programas sOCratic.
 La imagen va mucho más fluida: solo se envían las zonas que cambian y la calidad se adapta a la línea.
@@ -6,6 +6,8 @@ Un mismo equipo puede tener varias direcciones de servidor (VPN e Internet) y us
 Más seguridad: clave de acceso, certificado del servidor comprobado y freno a quien prueba contraseñas.
 Los archivos enseñan cuánto llevan enviado, y uno cortado a medias ya no se da por bueno.
 Ajustes y Novedades desde la ventana y desde el icono junto al reloj. También en inglés.
+Al denegar el control, quien lo pidió lo ve con claridad.
+La ventana del equipo remoto se ve entera: la cabecera ya no tapa la parte de arriba.
 # 2026.12.07.1
 Botón derecho en los cuadros de texto: Cortar, Copiar, Pegar y Seleccionar todo.
 Un clic en el icono junto al reloj abre la ventana.

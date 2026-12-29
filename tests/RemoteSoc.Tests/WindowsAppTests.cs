@@ -120,6 +120,30 @@ public sealed class WindowsAppTests : IDisposable
 
     // ------------------------------------------------------------------ dialogos propios
 
+    /// <summary>La cabecera se superponía al lienzo y tapaba la parte alta del escritorio remoto.</summary>
+    [Fact]
+    public void La_cabecera_del_visor_no_tapa_el_escritorio_remoto()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var ticket = new RemoteSoc.Protocol.SessionTicket("s", "127.0.0.1", ((System.Net.IPEndPoint)listener.LocalEndpoint).Port, new string('0', 32), "Controller");
+            Sta.Run(() =>
+            {
+                using var f = new ViewerForm(RemoteSoc.Client.RelayConnection.OpenAsync(ticket).GetAwaiter().GetResult(), "Equipo", ticket);
+                f.CreateControl();
+                _ = f.Handle;
+                f.PerformLayout();
+                var canvas = f.Controls.OfType<Panel>().Single(p => p.Dock == DockStyle.Fill);
+                var header = f.Controls.OfType<Panel>().Single(p => p.Dock == DockStyle.Top);
+                Assert.Equal(header.Bottom, canvas.Top);
+                Assert.Equal(f.ClientSize.Height, canvas.Bottom);
+            });
+        }
+        finally { listener.Stop(); }
+    }
+
     [Fact]
     public void Dialogos_PedirContraseñaYTexto_AceptarYCancelar()
     {

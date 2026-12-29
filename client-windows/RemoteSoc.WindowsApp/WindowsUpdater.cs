@@ -32,6 +32,7 @@ internal static class WindowsUpdater
         // (mismo nombre de rol) y relanza. No toca la config (vive suelta junto al .exe).
         string cmd = $"""
 @echo off
+chcp 65001 >nul
 :wait
 tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && (timeout /t 1 /nobreak >nul & goto wait)
 copy /Y "{staged}" "{exe}" >nul

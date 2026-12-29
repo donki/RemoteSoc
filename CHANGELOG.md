@@ -1,9 +1,43 @@
-﻿# Changelog
+# Changelog
 
-Registro de cambios de RSoc. Versionado por fecha **`AAAA.MM.DD.N`** (constante única
-[`AppVersion.Current`](src/RSoc.Protocol/AppVersion.cs)); el build `N` se incrementa
+Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha **`AAAA.MM.DD.N`** (constante única
+[`AppVersion.Current`](src/RemoteSoc.Protocol/AppVersion.cs)); el build `N` se incrementa
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
+
+## 2026.12.29.2 — RemoteSoc: nombre nuevo, más fluido, más seguro y Android rehecho
+
+### Cambiado
+- El programa se llama **RemoteSoc** en todas partes: ejecutables, servicios, carpetas y ficheros de
+  configuración. Los clientes leen una vez la configuración antigua y la guardan con el nombre nuevo.
+- **Aspecto común sOCratic** en Windows y Android: cabecera índigo, tarjetas, botones con icono, claro u
+  oscuro según el sistema, en español e inglés.
+- **Imagen fluida**: solo se envían las zonas que cambian, la calidad se adapta a la línea y el visor marca el
+  ritmo. Medido por VPN y por internet: 30-32 imágenes por segundo y 17-40 ms de respuesta.
+- La cabecera del visor enseña la respuesta en milisegundos, el tráfico y las imágenes por segundo.
+- **Varias direcciones de servidor** (VPN e Internet) por orden de preferencia: se usa la primera que contesta y
+  se vuelve a las anteriores en cuanto contestan.
+- **Los servidores son servicios de Windows** de verdad; `install-service.ps1` genera las claves, limita quién las
+  lee, abre el cortafuegos y sirve también para actualizar.
+- Android rehecho sobre el protocolo actual: huella del certificado, configuración pegada de una vez, elegir pantalla
+  y calidad, enviar archivos. La sesión sigue abierta con la app en segundo plano.
+
+### Seguridad
+- Clave de acceso para usar el servidor, huella de los certificados del servidor y del equipo, freno a quien prueba
+  contraseñas y claves guardadas cifradas en cada equipo.
+- Los paquetes salen **sin claves**; las propias se añaden aparte con `-PrivateConfig`.
+
+### Corregido
+- El equipo controlado se cerraba al comprimir la última zona de la pantalla (se leía más allá de la imagen).
+- La cabecera del visor de Windows tapaba la parte alta del escritorio remoto.
+- Un archivo se daba por enviado sin saber si había llegado entero; ahora lo confirma quien lo recibe, y la copia
+  ya no frena la imagen.
+- El portapapeles dejaba de llegar si la ventana se había escondido en la bandeja.
+- Al denegar el control, el visor lo dice en vez de «la sesión se ha cortado».
+- La actualización automática fallaba si la carpeta del programa tenía tildes o eñes.
+
+### Pruebas
+- 195 pruebas y **57,9 %** de cobertura sobre toda la app.
 
 ## 2026.12.07.1 — Menú de los cuadros de texto y la bandeja con un clic
 

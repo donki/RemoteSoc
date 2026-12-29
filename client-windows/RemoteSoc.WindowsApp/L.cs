@@ -110,6 +110,7 @@ internal static class L
         ["● Archivo recibido: {0}"] = "● File received: {0}",
         ["● Esperando al equipo remoto…"] = "● Waiting for the remote computer…",
         ["● El equipo remoto cerró la sesión"] = "● The remote computer closed the session",
+        ["● El equipo remoto no ha aceptado el control"] = "● The remote computer did not allow the control",
         ["● La sesión se ha cortado"] = "● The session was interrupted",
         ["Pantalla {0}"] = "Screen {0}",
         ["Blanco y negro"] = "Black and white",
