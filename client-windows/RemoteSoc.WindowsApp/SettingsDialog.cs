@@ -31,10 +31,10 @@ internal sealed class SettingsDialog : SocDialog
         Stack([.. fields]);
         AddButton(Glyphs.Save, L.T("Guardar"), ButtonKind.Primary, DialogResult.OK);
         AddButton(Glyphs.Cancel, L.T("Cancelar"), ButtonKind.Outline, DialogResult.Cancel);
-        FormClosing += (_, e) => e.Cancel = DialogResult == DialogResult.OK && !Validated();
+        FormClosing += (_, e) => e.Cancel = DialogResult == DialogResult.OK && !HasValidServer();
     }
 
-    private bool Validated()
+    private bool HasValidServer()
     {
         if (ServerAddresses.Parse(_server.Box.Text).Count > 0) return true;
         UiHooks.Message(L.T("La dirección del servidor no es válida. Escríbela como https://IP:puerto."), "RemoteSoc", MessageBoxIcon.Warning);

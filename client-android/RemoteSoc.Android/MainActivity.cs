@@ -12,7 +12,7 @@ namespace RemoteSoc.Android;
 /// <summary>
 /// Pantalla principal del cliente Android (controlador): muestra directamente la lista de
 /// equipos online. La configuración (servidor, credenciales, contraseña de conexión) se edita
-/// desde el menú ⋮ y se guarda en SharedPreferences. Look profesional con modo claro/oscuro.
+/// en Ajustes y se guarda en SharedPreferences. Colores comunes, en claro y oscuro.
 /// </summary>
 [Activity(Label = "RemoteSoc", MainLauncher = true)]
 public class MainActivity : Activity
@@ -30,63 +30,58 @@ public class MainActivity : Activity
     {
         base.OnCreate(savedInstanceState);
         ActionBar?.Hide();
-        Window?.SetStatusBarColor(AndroidTheme.Accent(this));
         _cfg = AndroidConfig.Load(this);
 
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
         root.SetBackgroundColor(AndroidTheme.Bg(this));
 
-        // App bar: título + menú ⋮
-        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        bar.SetBackgroundColor(AndroidTheme.Accent(this));
-        bar.SetGravity(GravityFlags.CenterVertical);
-        bar.SetPadding(AndroidTheme.Dp(this, 16), AndroidTheme.Dp(this, 12), AndroidTheme.Dp(this, 8), AndroidTheme.Dp(this, 12));
-
+        var bar = AndroidTheme.Header(this);
         var brand = new TextView(this) { Text = "RemoteSoc", TextSize = 20 };
         brand.SetTextColor(Color.White);
         brand.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
         brand.SetSingleLine(true);
-        brand.Ellipsize = global::Android.Text.TextUtils.TruncateAt.End;
-        brand.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
+        brand.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) { LeftMargin = Dp(8) };
         bar.AddView(brand);
-
-        var menu = new Button(this) { Text = "⋮", TextSize = 22 };
-        menu.SetTextColor(Color.White);
-        menu.Background = null;
-        menu.SetMinimumWidth(AndroidTheme.Dp(this, 44));
-        menu.Click += (_, _) => ShowMenu(menu);
-        bar.AddView(menu);
+        var refresh = AndroidTheme.IconButton(this, Resource.Drawable.ic_refresh, S.T("Actualizar la lista", "Refresh list"), Color.White);
+        refresh.Click += (_, _) => _ = RefreshAsync();
+        bar.AddView(refresh);
+        var settings = AndroidTheme.IconButton(this, Resource.Drawable.ic_quality, S.T("Ajustes", "Settings"), Color.White);
+        settings.Click += (_, _) => ShowSettings();
+        bar.AddView(settings);
         root.AddView(bar);
+        AndroidTheme.FitSystemBars(root, bar);
 
-        _status = new TextView(this) { Text = "Conectando…" };
-        _status.SetTextColor(AndroidTheme.SubText(this));
-        _status.SetPadding(AndroidTheme.Dp(this, 16), AndroidTheme.Dp(this, 12), AndroidTheme.Dp(this, 16), AndroidTheme.Dp(this, 4));
+        _status = Label("", 14);
+        _status.SetPadding(Dp(16), Dp(12), Dp(16), Dp(8));
         root.AddView(_status);
 
-        var section = new TextView(this) { Text = "EQUIPOS DISPONIBLES", TextSize = 12 };
-        section.SetTextColor(AndroidTheme.SubText(this));
-        section.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
-        section.SetPadding(AndroidTheme.Dp(this, 16), AndroidTheme.Dp(this, 4), AndroidTheme.Dp(this, 16), AndroidTheme.Dp(this, 4));
-        root.AddView(section);
-
-        _empty = new TextView(this) { Text = "Sin equipos. Abre ⋮ → Configuración para ajustar el servidor.", Visibility = ViewStates.Gone };
-        _empty.SetTextColor(AndroidTheme.SubText(this));
-        _empty.SetPadding(AndroidTheme.Dp(this, 16), AndroidTheme.Dp(this, 16), AndroidTheme.Dp(this, 16), 0);
+        _empty = Label("", 14);
+        _empty.Visibility = ViewStates.Gone;
+        _empty.SetPadding(Dp(16), Dp(24), Dp(16), 0);
         root.AddView(_empty);
 
-        _list = new ListView(this);
-        _list.SetBackgroundColor(AndroidTheme.Surface(this));
-        _list.Divider = new global::Android.Graphics.Drawables.ColorDrawable(AndroidTheme.Divider(this));
-        _list.DividerHeight = AndroidTheme.Dp(this, 1);
+        _list = new ListView(this) { Divider = null, DividerHeight = 0 };
         _list.ItemClick += OnDeviceClick;
         _list.LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f);
         root.AddView(_list);
 
         SetContentView(root);
+        if (ServerAddresses.Parse(_cfg.Server).Count == 0) { ShowSettings(); return; }
 
         _ = RefreshAsync();
         _ = CheckForUpdateAsync();
     }
+
+    private int Dp(float dp) => AndroidTheme.Dp(this, dp);
+
+    private TextView Label(string text, float size)
+    {
+        var t = new TextView(this) { Text = text, TextSize = size };
+        t.SetTextColor(AndroidTheme.SubText(this));
+        return t;
+    }
+
+    private HttpClient CreateHttp() => RemoteSocHttp.Create(_cfg.Server, _cfg.AcceptSelfSignedCerts, accessKey: _cfg.AccessKey, certSha256: _cfg.ServerCertSha256);
 
     // --- Autoactualización ---
     //
@@ -101,7 +96,7 @@ public class MainActivity : Activity
             var rnd = new Random(seed);
             await Task.Delay(TimeSpan.FromSeconds(10 + rnd.Next(0, 60)));
 
-            using var http = RemoteSocHttp.Create(_cfg.Server, _cfg.AcceptSelfSignedCerts);
+            using var http = CreateHttp();
             var upd = new UpdateClient(new RemoteSocApiClient(http), "android");
 
             var m = await upd.CheckAsync();
@@ -112,13 +107,13 @@ public class MainActivity : Activity
             var dest = new Java.IO.File(dir, "RemoteSoc-update.apk").AbsolutePath;
 
             RunOnUiThread(() =>
-                Toast.MakeText(this, $"Descargando actualización v{m.LatestVersion}…", ToastLength.Short)?.Show());
+                Toast.MakeText(this, S.T("Descargando la actualización v", "Downloading update v") + m.LatestVersion + "…", ToastLength.Short)?.Show());
 
             // DownloadWithRolloutAsync espera ranura (con jitter) y verifica el SHA-256.
             if (await upd.DownloadWithRolloutAsync(m, dest, seed))
                 RunOnUiThread(() => InstallApk(dest));
         }
-        catch { /* silencioso: se reintenta en el próximo arranque */ }
+        catch (Exception ex) { global::Android.Util.Log.Warn("RemoteSoc", $"Sin comprobar actualizaciones: {ex.Message}"); /* se reintenta en el próximo arranque */ }
     }
 
     private void InstallApk(string path)
@@ -135,86 +130,125 @@ public class MainActivity : Activity
         }
         catch (Exception ex)
         {
-            Toast.MakeText(this, $"No se pudo instalar la actualización: {ex.Message}", ToastLength.Long)?.Show();
+            global::Android.Util.Log.Error("RemoteSoc", $"No se pudo instalar la actualización: {ex}");
+            Toast.MakeText(this, S.T("No se pudo instalar la actualización.", "The update could not be installed."), ToastLength.Long)?.Show();
         }
     }
 
-    private void ShowMenu(View anchor)
+    // --- Ajustes ---
+
+    private const InputTypes Hidden = InputTypes.ClassText | InputTypes.TextVariationPassword;
+    private const InputTypes Shown = InputTypes.ClassText | InputTypes.TextVariationVisiblePassword;
+
+    /// <summary>Casilla con su nombre encima y, si es una contraseña, el ojo para verla.</summary>
+    private EditText AddField(LinearLayout to, string label, string value, bool secret = false)
     {
-        var pm = new PopupMenu(this, anchor);
-        pm.Menu!.Add(0, 1, 0, "Configuración");
-        pm.Menu.Add(0, 2, 1, "Refrescar");
-        pm.MenuItemClick += (_, e) =>
+        var caption = Label(label, 13);
+        caption.SetPadding(0, Dp(10), 0, 0);
+        to.AddView(caption);
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        var e = new EditText(this) { InputType = secret ? Hidden : InputTypes.ClassText | InputTypes.TextVariationUri, Text = value, ContentDescription = label };
+        e.SetSingleLine(true);
+        if (secret) e.TransformationMethod = global::Android.Text.Method.PasswordTransformationMethod.Instance;
+        e.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
+        row.AddView(e);
+        if (secret)
         {
-            if (e.Item!.ItemId == 1) ShowSettings();
-            else if (e.Item.ItemId == 2) _ = RefreshAsync();
-        };
-        pm.Show();
+            var eye = AndroidTheme.IconButton(this, Resource.Drawable.ic_eye, S.T("Ver la contraseña", "Show password"), AndroidTheme.SubText(this));
+            bool visible = false;
+            eye.Click += (_, _) =>
+            {
+                visible = !visible;
+                e.TransformationMethod = visible ? null : global::Android.Text.Method.PasswordTransformationMethod.Instance;
+                eye.SetColorFilter(visible ? AndroidTheme.PrimaryText(this) : AndroidTheme.SubText(this));
+                e.SetSelection(e.Text!.Length);
+            };
+            row.AddView(eye);
+        }
+        to.AddView(row);
+        return e;
     }
 
     private void ShowSettings()
     {
-        var pad = AndroidTheme.Dp(this, 16);
         var layout = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        layout.SetPadding(pad, pad, pad, 0);
+        layout.SetPadding(Dp(20), Dp(4), Dp(12), Dp(4));
+        var server = AddField(layout, S.T("Servidor (varias direcciones, separadas por «;»)", "Server (several addresses, separated by “;”)"), _cfg.Server);
+        var key = AddField(layout, S.T("Clave de acceso del servidor", "Server access key"), _cfg.AccessKey, secret: true);
+        var cert = AddField(layout, S.T("Huella SHA-256 del certificado", "Certificate SHA-256 fingerprint"), _cfg.ServerCertSha256);
+        var user = AddField(layout, S.T("Usuario de gestión", "Management user"), _cfg.ApiUser);
+        var pass = AddField(layout, S.T("Contraseña de gestión", "Management password"), _cfg.ApiPassword, secret: true);
+        var conn = AddField(layout, S.T("Contraseña de conexión", "Connection password"), _cfg.ConnectionPassword, secret: true);
+        var version = Label("RemoteSoc v" + AppVersion.Current, 12);
+        version.SetPadding(0, Dp(12), 0, 0);
+        layout.AddView(version);
+        var scroll = new ScrollView(this);
+        scroll.AddView(layout);
 
-        EditText Field(string label, string value)
+        var dialog = new AlertDialog.Builder(this)
+            .SetTitle(S.T("Ajustes", "Settings"))!
+            .SetView(scroll)!
+            .SetPositiveButton(S.T("Guardar", "Save"), (_, _) => { })!
+            .SetNegativeButton(S.T("Cancelar", "Cancel"), (_, _) => { })!
+            .SetNeutralButton(S.T("Pegar configuración", "Paste settings"), (_, _) => { })!
+            .Show()!;
+        dialog.GetButton((int)global::Android.Content.DialogButtonType.Neutral)!.Click += (_, _) =>
         {
-            layout.AddView(new TextView(this) { Text = label });
-            var e = new EditText(this) { Text = value };
-            layout.AddView(e);
-            return e;
-        }
-
-        var server = Field("Servidor (https://IP:21114)", _cfg.Server);
-        var user = Field("Usuario API", _cfg.ApiUser);
-        var pass = Field("Contraseña API", _cfg.ApiPassword);
-        var conn = Field("Contraseña de conexión", _cfg.ConnectionPassword);
-        var accept = new CheckBox(this) { Text = "Aceptar certificados autofirmados", Checked = _cfg.AcceptSelfSignedCerts };
-        layout.AddView(accept);
-
-        new AlertDialog.Builder(this)
-            .SetTitle("Configuración")!
-            .SetView(layout)!
-            .SetPositiveButton("Guardar", (_, _) =>
+            var clip = (global::Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;
+            if (AndroidConfig.Parse(clip.PrimaryClip?.GetItemAt(0)?.CoerceToText(this)) is not { } v)
             {
-                _cfg.Server = server.Text!;
-                _cfg.ApiUser = user.Text!;
-                _cfg.ApiPassword = pass.Text!;
-                _cfg.ConnectionPassword = conn.Text!;
-                _cfg.AcceptSelfSignedCerts = accept.Checked;
-                _cfg.Save(this);
-                _api = null; // forzar nuevo login
-                _ = RefreshAsync();
-            })!
-            .SetNegativeButton("Cancelar", (_, _) => { })!
-            .Show();
+                Toast.MakeText(this, S.T("Copia antes el texto de la configuración (el JSON que empieza por «{»).", "First copy the settings text (the JSON starting with “{”)."), ToastLength.Long)?.Show();
+                return;
+            }
+            foreach (var (box, name) in new[] { (server, "Server"), (key, "AccessKey"), (cert, "ServerCertSha256"), (user, "ApiUser"), (pass, "ApiPassword"), (conn, "ConnectionPassword") })
+                if (v.TryGetValue(name, out var text)) box.Text = text;
+        };
+        dialog.GetButton((int)global::Android.Content.DialogButtonType.Positive)!.Click += (_, _) =>
+        {
+            if (ServerAddresses.Parse(server.Text).Count == 0) { server.Error = S.T("Escríbelo como https://IP:puerto", "Write it as https://IP:port"); return; }
+            (_cfg.Server, _cfg.AccessKey, _cfg.ServerCertSha256) = (server.Text!.Trim(), key.Text!.Trim(), cert.Text!.Trim());
+            (_cfg.ApiUser, _cfg.ApiPassword, _cfg.ConnectionPassword) = (user.Text!.Trim(), pass.Text!, conn.Text!);
+            _cfg.Save(this);
+            dialog.Dismiss();
+            _api = null; // con lo nuevo, otro inicio de sesión
+            _ = RefreshAsync();
+        };
     }
+
+    // --- Lista y conexión ---
+
+    private static string Explain(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
+    {
+        System.Net.HttpStatusCode.Unauthorized => S.T("El servidor no acepta las claves. Revísalas en Ajustes.", "The server rejects the credentials. Check them in Settings."),
+        System.Net.HttpStatusCode.Forbidden => S.T("La contraseña de conexión no es correcta o el equipo se ha desconectado.", "The connection password is wrong or the computer has gone offline."),
+        System.Net.HttpStatusCode.TooManyRequests => S.T("Demasiados intentos con claves erróneas. Espera cinco minutos.", "Too many attempts with wrong credentials. Wait five minutes."),
+        _ => S.T("No se llega al servidor. Comprueba la red y la dirección en Ajustes.", "The server cannot be reached. Check the network and the address in Settings."),
+    };
 
     private async Task RefreshAsync()
     {
         try
         {
-            _status.Text = "Conectando…";
+            _status.Text = S.T("Conectando…", "Connecting…");
             if (_api is null)
             {
-                _api = new RemoteSocApiClient(RemoteSocHttp.Create(_cfg.Server, _cfg.AcceptSelfSignedCerts)); // HTTPS
-                await _api.LoginAsync(_cfg.ApiUser, _cfg.ApiPassword);
+                var api = new RemoteSocApiClient(CreateHttp());
+                await api.LoginAsync(_cfg.ApiUser, _cfg.ApiPassword);
+                _api = api;
             }
-            var all = await _api.ListDevicesAsync();
-            _devices = all.Where(d => d.DeviceId != _deviceId).ToList();
-
-            RunOnUiThread(() =>
-            {
-                _list.Adapter = new DeviceAdapter(this, _devices);
-                _empty.Visibility = _devices.Count == 0 ? ViewStates.Visible : ViewStates.Gone;
-                _status.Text = $"{_devices.Count} equipo(s) online · {_cfg.Server}";
-            });
+            _devices = (await _api.ListDevicesAsync()).Where(d => d.DeviceId != _deviceId)
+                .OrderBy(d => d.Group.Length == 0).ThenBy(d => d.Group).ThenBy(d => d.Alias).ToList();
+            _list.Adapter = new DeviceAdapter(this, _devices);
+            _status.Text = _devices.Count == 1 ? S.T("1 equipo conectado", "1 computer online") : _devices.Count + S.T(" equipos conectados", " computers online");
+            _empty.Text = S.T("No hay ningún equipo conectado.", "No computers online.");
+            _empty.Visibility = _devices.Count == 0 ? ViewStates.Visible : ViewStates.Gone;
         }
         catch (Exception ex)
         {
+            global::Android.Util.Log.Warn("RemoteSoc", $"Sin lista de equipos: {ex}");
             _api = null;
-            RunOnUiThread(() => _status.Text = $"Error: {ex.Message}");
+            _status.Text = Explain(ex);
         }
     }
 
@@ -222,50 +256,44 @@ public class MainActivity : Activity
     {
         if (_api is null || e.Position < 0 || e.Position >= _devices.Count) return;
         var target = _devices[e.Position];
-
-        const InputTypes hidden = InputTypes.ClassText | InputTypes.TextVariationPassword;
-        const InputTypes shown = InputTypes.ClassText | InputTypes.TextVariationVisiblePassword;
-
-        var input = new EditText(this) { Text = _cfg.ConnectionPassword, InputType = hidden };
-        var see = new CheckBox(this) { Text = "Ver contraseña" };
-        see.CheckedChange += (_, e) => { input.InputType = e.IsChecked ? shown : hidden; input.SetSelection(input.Text!.Length); };
-
         var layout = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        layout.SetPadding(AndroidTheme.Dp(this, 16), AndroidTheme.Dp(this, 8), AndroidTheme.Dp(this, 16), 0);
-        layout.AddView(input);
-        layout.AddView(see);
-
+        layout.SetPadding(Dp(20), Dp(4), Dp(12), 0);
+        var input = AddField(layout, S.T("Contraseña de conexión", "Connection password"), _cfg.ConnectionPassword, secret: true);
         new AlertDialog.Builder(this)
-            .SetTitle($"Password para {target.Alias}")!
+            .SetTitle(target.Alias)!
             .SetView(layout)!
-            .SetPositiveButton("Conectar", async (_, _) => await ConnectAsync(target, input.Text!))!
-            .SetNegativeButton("Cancelar", (_, _) => { })!
+            .SetPositiveButton(S.T("Controlar", "Control"), async (_, _) => await ConnectAsync(target, input.Text!))!
+            .SetNegativeButton(S.T("Cancelar", "Cancel"), (_, _) => { })!
             .Show();
     }
 
     private async Task ConnectAsync(DeviceInfo target, string pwd)
     {
+        var before = _status.Text;
         try
         {
-            _status.Text = $"Abriendo sesión con {target.Alias}…";
+            _status.Text = S.T("Abriendo la sesión con ", "Opening the session with ") + target.Alias + "…";
             var ticket = await _api!.CreateSessionAsync(_deviceId, target.DeviceId, pwd);
-
             var intent = new global::Android.Content.Intent(this, typeof(ViewerActivity));
             intent.PutExtra("relayHost", ticket.RelayHost);
             intent.PutExtra("relayPort", ticket.RelayPort);
             intent.PutExtra("relayToken", ticket.RelayTokenHex);
             intent.PutExtra("role", ticket.Role);
+            intent.PutExtra("sessionKey", ticket.SessionKey);
+            intent.PutExtra("peerCert", ticket.PeerCertSha256);
             intent.PutExtra("alias", target.Alias);
             intent.PutExtra("acceptSelfSigned", _cfg.AcceptSelfSignedCerts);
             StartActivity(intent);
+            _status.Text = before;
         }
         catch (Exception ex)
         {
-            RunOnUiThread(() => _status.Text = $"No se pudo conectar: {ex.Message}");
+            global::Android.Util.Log.Warn("RemoteSoc", $"No se pudo conectar: {ex}");
+            _status.Text = Explain(ex);
         }
     }
 
-    /// <summary>Adapter de lista con dos líneas (alias + id) y colores temáticos.</summary>
+    /// <summary>Una tarjeta por equipo: icono, nombre y, debajo, grupo e identificador.</summary>
     private sealed class DeviceAdapter(MainActivity ctx, List<DeviceInfo> items) : BaseAdapter<DeviceInfo>
     {
         public override DeviceInfo this[int position] => items[position];
@@ -275,20 +303,25 @@ public class MainActivity : Activity
         public override View GetView(int position, View? convertView, ViewGroup? parent)
         {
             var d = items[position];
-            var row = new LinearLayout(ctx) { Orientation = Orientation.Vertical };
-            row.SetBackgroundColor(AndroidTheme.Surface(ctx));
-            row.SetPadding(AndroidTheme.Dp(ctx, 16), AndroidTheme.Dp(ctx, 12), AndroidTheme.Dp(ctx, 16), AndroidTheme.Dp(ctx, 12));
-
+            var outer = new FrameLayout(ctx);
+            outer.SetPadding(ctx.Dp(16), ctx.Dp(4), ctx.Dp(16), ctx.Dp(4));
+            var card = new LinearLayout(ctx) { Orientation = Orientation.Horizontal };
+            card.SetGravity(GravityFlags.CenterVertical);
+            card.Background = AndroidTheme.Rounded(AndroidTheme.Surface(ctx), ctx.Dp(12), AndroidTheme.Divider(ctx), Math.Max(1, ctx.Dp(0.5f)));
+            card.SetPadding(ctx.Dp(16), ctx.Dp(12), ctx.Dp(16), ctx.Dp(12));
+            var icon = new ImageView(ctx) { LayoutParameters = new LinearLayout.LayoutParams(ctx.Dp(28), ctx.Dp(28)) { RightMargin = ctx.Dp(14) } };
+            icon.SetImageResource(Resource.Drawable.ic_computer);
+            icon.SetColorFilter(AndroidTheme.PrimaryText(ctx));
+            card.AddView(icon);
+            var texts = new LinearLayout(ctx) { Orientation = Orientation.Vertical };
             var alias = new TextView(ctx) { Text = d.Alias, TextSize = 16 };
             alias.SetTextColor(AndroidTheme.Text(ctx));
             alias.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
-
-            var id = new TextView(ctx) { Text = d.DeviceId, TextSize = 12 };
-            id.SetTextColor(AndroidTheme.SubText(ctx));
-
-            row.AddView(alias);
-            row.AddView(id);
-            return row;
+            texts.AddView(alias);
+            texts.AddView(ctx.Label(d.Group.Length > 0 ? $"{d.Group}  ·  {d.DeviceId}" : d.DeviceId, 13));
+            card.AddView(texts);
+            outer.AddView(card);
+            return outer;
         }
     }
 }

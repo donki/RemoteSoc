@@ -159,9 +159,19 @@ public sealed class SecurityTests
         await File.WriteAllBytesAsync(source, new byte[150_000]);
         var steps = new List<(long, long)>();
         using var sender = new FileTransfer(new SessionChannel(new MemoryStream()), dir.Path);
-        await sender.SendFileAsync(source, default, (sent, total) => steps.Add((sent, total)));
+        var sending = sender.SendFileAsync(source, default, (sent, total) => steps.Add((sent, total)));
+        sender.OnResult(1, ok: true);
+        await sending;
         Assert.Equal((150_000L, 150_000L), steps[^1]);
         Assert.Equal(3, steps.Count);
+
+        // Sin confirmación buena, enviar es un error: el otro lado no lo tiene.
+        var refused = sender.SendFileAsync(source);
+        sender.OnResult(2, ok: false);
+        await Assert.ThrowsAsync<IOException>(() => refused);
+        var cut = sender.SendFileAsync(source);
+        sender.Dispose();   // se cierra la sesión
+        await Assert.ThrowsAsync<IOException>(() => cut);
     }
 }
 
@@ -231,6 +241,35 @@ public sealed class FlowTests
         net.Up.Add("a");
         await http.GetAsync("/");
         Assert.Equal("a", net.Tried[^1]);
+    }
+
+    [DllImport("kernel32")] private static extern IntPtr VirtualAlloc(IntPtr address, nint size, uint type, uint protect);
+    [DllImport("kernel32")] private static extern bool VirtualProtect(IntPtr address, nint size, uint protect, out uint old);
+    [DllImport("kernel32")] private static extern bool VirtualFree(IntPtr address, nint size, uint type);
+
+    /// <summary>La imagen acaba justo donde empieza una página sin permiso: comprimir la última zona no
+    /// puede leer ni un byte de más (cerraba el cliente del equipo controlado).</summary>
+    [Fact]
+    public void Comprimir_la_ultima_zona_no_lee_fuera_de_la_imagen()
+    {
+        const int w = 1920, h = 1080, stride = w * 4;
+        nint size = (nint)stride * h, pages = (size + 4095) / 4096 * 4096;
+        var memory = VirtualAlloc(IntPtr.Zero, pages + 4096, 0x3000, 4);
+        Assert.True(VirtualProtect(memory + pages, 4096, 1, out _));
+        var encoder = NativeCore.EncoderCreate(60);
+        try
+        {
+            var image = memory + pages - size;
+            foreach (var (x, y, zw, zh) in new[] { (0, 0, w, h), (64, 1024, 128, 56), (1664, 1000, 256, 80) })
+                foreach (var gray in new[] { 0, 1 })
+                {
+                    NativeCore.EncoderSetGrayscale(encoder, gray);
+                    Assert.Equal(1, NativeCore.EncoderEncode(encoder, image + (nint)y * stride + x * 4, zw, zh, stride, out _, out var length));
+                    Assert.True(length > 0);
+                }
+            Assert.Equal(0, NativeCore.EncoderEncode(encoder, image, 0, 10, stride, out _, out _));
+        }
+        finally { NativeCore.EncoderDestroy(encoder); VirtualFree(memory, 0, 0x8000); }
     }
 
     [Fact]

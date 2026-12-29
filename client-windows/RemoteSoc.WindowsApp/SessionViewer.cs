@@ -134,7 +134,12 @@ public sealed class SessionViewer
                         break;
 
                     case SessionMessageType.Pong:
-                        LatencyMs = (int)System.Diagnostics.Stopwatch.GetElapsedTime(SessionChannel.ParsePong(payload)).TotalMilliseconds;
+                        var stamp = SessionChannel.ParsePong(payload);
+                        if (!_files.OnPong(stamp)) LatencyMs = (int)System.Diagnostics.Stopwatch.GetElapsedTime(stamp).TotalMilliseconds;
+                        break;
+
+                    case SessionMessageType.Ping:
+                        await channel.SendPongAsync(payload, ct);
                         break;
 
                     case SessionMessageType.MonitorInfo:
@@ -158,6 +163,11 @@ public sealed class SessionViewer
 
                     case SessionMessageType.FileEnd:
                         _files.OnEnd(SessionChannel.ParseFileEnd(payload));
+                        break;
+
+                    case SessionMessageType.FileResult:
+                        var (rid, ok) = SessionChannel.ParseFileResult(payload);
+                        _files.OnResult(rid, ok);
                         break;
                 }
             }

@@ -120,6 +120,7 @@ public sealed class ViewerForm : ChromeForm
         catch (OperationCanceledException) { }
         catch (Exception ex) when (!_closing)
         {
+            FileLog.Warn("La sesión se ha cortado", ex);
             SetState(L.T("● La sesión se ha cortado"), Theme.HeaderBad);
         }
         catch (Exception) { /* cierre local en curso */ }

@@ -8,14 +8,24 @@ namespace RemoteSoc.Android;
 
 /// <summary>
 /// Visor de sesión para Android (lado controlador). Descodifica los frames MJPEG con
-/// BitmapFactory, envía input táctil y soporta transferencia de ficheros en ambos sentidos.
+/// BitmapFactory (pantalla entera o solo las zonas que cambian), envía input táctil y soporta transferencia de ficheros en ambos sentidos.
 /// </summary>
 public sealed class AndroidSessionViewer
 {
     /// <summary>Aceptar el certificado autofirmado del agente en el TLS de la sesión.</summary>
     public bool AcceptSelfSigned { get; init; } = true;
 
+    /// <summary>Clave de sesión del billete, que se presenta al agente.</summary>
+    public string SessionKey { get; init; } = "";
+    /// <summary>Huella del certificado del agente (la del billete): solo se acepta ese.</summary>
+    public string PeerCertSha256 { get; init; } = "";
+
+    /// <summary>Imagen entera nueva.</summary>
     public event Action<Bitmap>? FrameReady;
+    /// <summary>Una zona que ha cambiado y dónde va.</summary>
+    public event Action<Bitmap, int, int>? PatchReady;
+    /// <summary>Fotograma completo: ya se puede pintar.</summary>
+    public event Action? FrameCompleted;
     public event Action<int, int>? ConfigReceived;
     /// <summary>Pantallas disponibles en el agente: (count, currentIndex).</summary>
     public event Action<int, int>? MonitorInfoReceived;
@@ -33,6 +43,11 @@ public sealed class AndroidSessionViewer
     /// <summary>Bytes comprimidos de vídeo recibidos en total (para el indicador de velocidad).</summary>
     public long TotalEncodedBytes => Interlocked.Read(ref _totalEncodedBytes);
     public int TotalFrames => Volatile.Read(ref _totalFrames);
+    /// <summary>Milisegundos de ida y vuelta hasta el equipo remoto (-1 = aún no medido).</summary>
+    public int LatencyMs { get; private set; } = -1;
+
+    public ValueTask SendPingAsync(CancellationToken ct = default) =>
+        _channel?.SendPingAsync(System.Diagnostics.Stopwatch.GetTimestamp(), ct) ?? ValueTask.CompletedTask;
 
     public ValueTask SendInputAsync(InputMessage m, CancellationToken ct = default) =>
         _channel?.SendInputAsync(m, ct) ?? ValueTask.CompletedTask;
@@ -50,11 +65,9 @@ public sealed class AndroidSessionViewer
 
     public async Task RunAsync(Stream stream, CancellationToken ct = default)
     {
-        // Cliente TLS sobre el relay. Si AcceptSelfSigned, acepta el cert autofirmado del agente;
-        // si no, exige validación estándar del sistema (CA de confianza).
-        var ssl = AcceptSelfSigned
-            ? new SslStream(stream, leaveInnerStreamOpen: false, (_, _, _, _) => true)
-            : new SslStream(stream, leaveInnerStreamOpen: false);
+        // Cliente TLS sobre el relay: solo vale el certificado cuya huella trae el billete.
+        await using var ssl = new SslStream(stream, leaveInnerStreamOpen: false, (_, cert, _, errors) =>
+            SelfSignedCert.IsTrusted(cert, PeerCertSha256, AcceptSelfSigned, errors == SslPolicyErrors.None));
         await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
         {
             TargetHost = "RemoteSoc",
@@ -62,8 +75,9 @@ public sealed class AndroidSessionViewer
         }, ct);
 
         var channel = new SessionChannel(ssl);
+        await channel.SendAuthAsync(SessionKey, ct);
         _channel = channel;
-        _files = new FileTransfer(channel, DownloadDir);
+        using var files = _files = new FileTransfer(channel, DownloadDir);
         _files.FileReceived += p => FileReceived?.Invoke(p);
 
         while (!ct.IsCancellationRequested)
@@ -82,9 +96,36 @@ public sealed class AndroidSessionViewer
                 case SessionMessageType.VideoFrame:
                     var vf = SessionChannel.ParseVideoFrame(payload);
                     Interlocked.Add(ref _totalEncodedBytes, vf.Encoded.Length);
-                    Interlocked.Increment(ref _totalFrames);
-                    var bmp = BitmapFactory.DecodeByteArray(vf.Encoded, 0, vf.Encoded.Length);
+                    // Modificable: encima se irán dibujando las zonas que cambien.
+                    var bmp = BitmapFactory.DecodeByteArray(vf.Encoded, 0, vf.Encoded.Length, new BitmapFactory.Options { InMutable = true });
                     if (bmp is not null) FrameReady?.Invoke(bmp);
+                    break;
+
+                case SessionMessageType.VideoPatch:
+                    var patch = SessionChannel.ParseVideoPatch(payload);
+                    Interlocked.Add(ref _totalEncodedBytes, patch.Encoded.Length);
+                    using (var zone = BitmapFactory.DecodeByteArray(patch.Encoded, 0, patch.Encoded.Length))
+                        if (zone is not null) { PatchReady?.Invoke(zone, patch.X, patch.Y); zone.Recycle(); }
+                    break;
+
+                case SessionMessageType.FrameEnd:
+                    Interlocked.Increment(ref _totalFrames);
+                    FrameCompleted?.Invoke();
+                    await channel.SendFrameAckAsync(SessionChannel.ParseSequence(payload), ct);
+                    break;
+
+                case SessionMessageType.Ping:
+                    await channel.SendPongAsync(payload, ct);
+                    break;
+
+                case SessionMessageType.Pong:
+                    var stamp = SessionChannel.ParsePong(payload);
+                    if (!_files.OnPong(stamp)) LatencyMs = (int)System.Diagnostics.Stopwatch.GetElapsedTime(stamp).TotalMilliseconds;
+                    break;
+
+                case SessionMessageType.FileResult:
+                    var (rid, ok) = SessionChannel.ParseFileResult(payload);
+                    _files.OnResult(rid, ok);
                     break;
 
                 case SessionMessageType.MonitorInfo:

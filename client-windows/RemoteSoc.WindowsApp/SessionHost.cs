@@ -112,6 +112,7 @@ public sealed class SessionHost
         bool full = true, degraded = false;
         int appliedPack = -1, lostFor = 0;
         long lastSent = System.Diagnostics.Stopwatch.GetTimestamp();
+        NativeCore.BeginPreciseTimer(1);
 
         try
         {
@@ -220,6 +221,7 @@ public sealed class SessionHost
         }
         finally
         {
+            NativeCore.EndPreciseTimer(1);
             if (encoder != IntPtr.Zero) NativeCore.EncoderDestroy(encoder);
             if (differ != IntPtr.Zero) NativeCore.DifferDestroy(differ);
             if (capture != IntPtr.Zero) NativeCore.CaptureDestroy(capture);
@@ -273,12 +275,21 @@ public sealed class SessionHost
                     _files!.OnEnd(SessionChannel.ParseFileEnd(payload));
                     break;
 
+                case SessionMessageType.FileResult:
+                    var (rid, ok) = SessionChannel.ParseFileResult(payload);
+                    _files!.OnResult(rid, ok);
+                    break;
+
                 case SessionMessageType.FrameAck:
                     _flow.Acknowledged(SessionChannel.ParseSequence(payload));
                     break;
 
                 case SessionMessageType.Ping:
                     await channel.SendPongAsync(payload, ct);
+                    break;
+
+                case SessionMessageType.Pong:
+                    _files!.OnPong(SessionChannel.ParsePong(payload));
                     break;
 
                 case SessionMessageType.SelectMonitor:

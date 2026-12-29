@@ -59,6 +59,10 @@ public static class NativeCore
     [DllImport(Dll, EntryPoint = "remotesoc_input_inject", CallingConvention = CallingConvention.Cdecl)]
     public static extern void InputInject(ref InputEvent ev);
 
+    // Con el reloj normal de Windows (15,6 ms) una espera de 20 ms dura 31 y la imagen se queda en 21 fps.
+    [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")] public static extern uint BeginPreciseTimer(uint ms);
+    [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")] public static extern uint EndPreciseTimer(uint ms);
+
     // --- Zonas que cambian ---
 
     [StructLayout(LayoutKind.Sequential)]

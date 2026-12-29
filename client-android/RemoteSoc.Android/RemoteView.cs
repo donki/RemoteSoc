@@ -20,6 +20,7 @@ public sealed class RemoteView : View
     private float _zoom = 1f, _panX, _panY;
     private PointF _cursor = new(0, 0);
     private bool _cursorInit;
+    private readonly Paint _smooth = new(PaintFlags.FilterBitmap);   // al reducir, sin dientes de sierra
 
     private readonly ScaleGestureDetector _scaleDet;
     private readonly GestureDetector _gestureDet;
@@ -42,16 +43,33 @@ public sealed class RemoteView : View
         _scaleDet = new ScaleGestureDetector(c, new ScaleListener(this));
         _gestureDet = new GestureDetector(c, new GestureListener(this));
         _slop = ViewConfiguration.Get(c)!.ScaledTouchSlop;
-        SetBackgroundColor(Color.Argb(255, 20, 19, 24));
+        SetBackgroundColor(AndroidTheme.Canvas);
     }
 
-    public void SetFrame(Bitmap bmp, int w, int h)
+    // La imagen la cambia el hilo de la sesión y la dibuja el de la interfaz.
+    private readonly Lock _frameLock = new();
+    private Canvas? _frameCanvas;
+
+    /// <summary>Imagen entera nueva (desde el hilo de la sesión).</summary>
+    public void SetFrame(Bitmap bmp)
     {
-        var old = _frame;
-        _frame = bmp; _rw = w; _rh = h;
-        if (!_cursorInit) { _cursor = new PointF(w / 2f, h / 2f); _cursorInit = true; }
-        old?.Recycle();
-        Invalidate();
+        lock (_frameLock)
+        {
+            var old = _frame;
+            _frame = bmp;
+            _frameCanvas = new Canvas(bmp);
+            // Al cambiar de tamaño (otra pantalla, otra calidad) el puntero sigue en el mismo sitio.
+            _cursor = _cursorInit && _rw > 0 ? new PointF(_cursor.X * bmp.Width / _rw, _cursor.Y * bmp.Height / _rh) : new PointF(bmp.Width / 2f, bmp.Height / 2f);
+            _cursorInit = true;
+            (_rw, _rh) = (bmp.Width, bmp.Height);
+            old?.Recycle();
+        }
+    }
+
+    /// <summary>Una zona que ha cambiado, encima de la imagen que hay.</summary>
+    public void SetPatch(Bitmap zone, int x, int y)
+    {
+        lock (_frameLock) _frameCanvas?.DrawBitmap(zone, x, y, null);
     }
 
     private float Density => Resources!.DisplayMetrics!.Density;
@@ -66,7 +84,7 @@ public sealed class RemoteView : View
         if (_frame is null) return;
         float cs = ContentScale;
         var dst = new RectF(OriginX, OriginY, OriginX + _rw * cs, OriginY + _rh * cs);
-        canvas.DrawBitmap(_frame, null, dst, null);
+        lock (_frameLock) canvas.DrawBitmap(_frame, null, dst, _smooth);
         DrawCursor(canvas, OriginX + _cursor.X * cs, OriginY + _cursor.Y * cs);
     }
 
@@ -81,7 +99,7 @@ public sealed class RemoteView : View
         using var outline = new Paint { AntiAlias = true, Color = Color.Black };
         outline.SetStyle(Paint.Style.Stroke);
         outline.StrokeWidth = 3 * Density;
-        using var fill = new Paint { AntiAlias = true, Color = _dragging ? Color.Argb(255, 99, 91, 242) : Color.White };
+        using var fill = new Paint { AntiAlias = true, Color = _dragging ? Color.Rgb(0x63, 0x5B, 0xF2) : Color.White };
         fill.SetStyle(Paint.Style.Fill);
         canvas.DrawPath(path, outline);
         canvas.DrawPath(path, fill);

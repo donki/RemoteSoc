@@ -16,18 +16,9 @@
     <ApplicationId>com.socratic.rsoc</ApplicationId>
     <ApplicationVersion>26122901</ApplicationVersion>
     <ApplicationDisplayVersion>2026.12.29.1</ApplicationDisplayVersion>
-    <!--
-      Enables trim analyzers and full trimming during Release mode.
-      To learn more, see: https://learn.microsoft.com/dotnet/core/deploying/trimming/trimming-options#trimming-granularity
-    -->
-    <TrimMode>full</TrimMode>
+    <!-- Los mensajes con el servidor se leen por reflexión: se recorta .NET, no nuestro código. -->
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
   </PropertyGroup>
 </Project>
-
-
-
-
-
-
-
-

@@ -17,7 +17,7 @@ public sealed class ClipboardBridge : NativeWindow, IDisposable
     private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 
     private readonly Control _owner;
-    private bool _suppress;
+    private string? _applied;   // lo último que llegó del otro lado: su aviso de cambio no se devuelve
 
     /// <summary>Texto copiado localmente (para enviar al otro extremo).</summary>
     public event Action<string>? LocalTextCopied;
@@ -26,7 +26,7 @@ public sealed class ClipboardBridge : NativeWindow, IDisposable
     {
         _owner = owner;
         if (owner.IsHandleCreated) Attach();
-        else owner.HandleCreated += (_, _) => Attach();
+        owner.HandleCreated += (_, _) => Attach();   // también al recrearse la ventana (esconderla en la bandeja lo hace)
         owner.HandleDestroyed += (_, _) => Detach();
     }
 
@@ -50,22 +50,22 @@ public sealed class ClipboardBridge : NativeWindow, IDisposable
         {
             try
             {
-                _suppress = true;
+                _applied = text;
                 UiHooks.WriteClipboard(text);
             }
             catch { }
-            finally { _suppress = false; }
         });
     }
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WM_CLIPBOARDUPDATE && !_suppress)
+        if (m.Msg == WM_CLIPBOARDUPDATE)
         {
             try
             {
-                if (UiHooks.ReadClipboard() is { } text)
-                    LocalTextCopied?.Invoke(text);
+                var text = UiHooks.ReadClipboard();
+                if (text is not null && text != _applied) LocalTextCopied?.Invoke(text);
+                _applied = null;
             }
             catch { }
         }

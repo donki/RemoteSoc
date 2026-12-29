@@ -240,6 +240,10 @@ public sealed class WindowsAppTests : IDisposable
             Assert.Equal(["copiado aqui"], copied);
             bridge.ApplyRemoteText("llegado del remoto");
             Sta.WaitFor(() => _clipboard == "llegado del remoto");
+            Sta.Call(bridge, "WndProc", m);   // el aviso de ese cambio no se devuelve
+            Assert.Single(copied);
+            owner.ShowInTaskbar = true;       // recrea la ventana: hay que seguir escuchando
+            Assert.Equal(owner.Handle, bridge.Handle);
             _clipboard = null;
             Sta.Call(bridge, "WndProc", m);   // sin texto: nada
             Assert.Single(copied);

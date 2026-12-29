@@ -40,6 +40,7 @@ public enum SessionMessageType : byte
     FrameAck = 14,     // controlador -> agente: [4 secuencia]
     Ping = 15,         // [8 marca], cualquiera de los dos; se devuelve tal cual en Pong
     Pong = 16,
+    FileResult = 17,   // [4 id][1 ok]: el que recibe confirma que el fichero ha llegado entero (o no)
 }
 
 public readonly record struct VideoConfig(int Width, int Height);
@@ -172,6 +173,16 @@ public sealed class SessionChannel(Stream stream)
         BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(0), id);
         return SendAsync(SessionMessageType.FileEnd, p, ct);
     }
+
+    public ValueTask SendFileResultAsync(int id, bool ok, CancellationToken ct = default)
+    {
+        var p = new byte[5];
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(0), id);
+        p[4] = ok ? (byte)1 : (byte)0;
+        return SendAsync(SessionMessageType.FileResult, p, ct);
+    }
+
+    public static (int Id, bool Ok) ParseFileResult(byte[] p) => (BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(0)), p[4] == 1);
 
     public static (int Id, string Name, long Length) ParseFileOffer(byte[] p)
     {

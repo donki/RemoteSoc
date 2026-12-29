@@ -2,7 +2,6 @@ using Android.App;
 using Android.OS;
 using Android.Runtime;
 using Android.Widget;
-using Java.Util;
 
 namespace RemoteSoc.Android;
 
@@ -46,10 +45,9 @@ public class RemoteSocApplication : Application
         var now = System.Environment.TickCount64;
         if (now - Interlocked.Read(ref _lastNotice) < 3000) return;
         Interlocked.Exchange(ref _lastNotice, now);
-        var es = Locale.Default.Language == "es";
-        var text = es
-            ? "Ha fallado algo que no se esperaba, pero RemoteSoc sigue abierto. Si se repite, vuelve a intentarlo o reinicia la app."
-            : "Something unexpected failed, but RemoteSoc is still open. If it happens again, try once more or restart the app.";
+        var text = S.T(
+            "Ha fallado algo que no se esperaba, pero RemoteSoc sigue abierto. Si se repite, vuelve a intentarlo o reinicia la app.",
+            "Something unexpected failed, but RemoteSoc is still open. If it happens again, try once more or restart the app.");
         try
         {
             new Handler(Looper.MainLooper!).Post(() => Toast.MakeText(this, text, ToastLength.Long)?.Show());

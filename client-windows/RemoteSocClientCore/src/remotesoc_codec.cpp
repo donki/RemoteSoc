@@ -78,10 +78,13 @@ extern "C" REMOTESOC_API int32_t remotesoc_encoder_encode(void* handle,
     auto* e = static_cast<EncoderContext*>(handle);
     if (!e || !bgra || !out_data || !out_len) return 0;
 
+    // Una zona de la pantalla acaba en su última fila: con stride * height se leería más allá de la imagen.
+    if (width < 1 || height < 1 || stride < width * 4) return 0;
+    const UINT bytes = (UINT)stride * (UINT)(height - 1) + (UINT)width * 4;
     ComPtr<IWICBitmap> bmp;
     if (FAILED(e->factory->CreateBitmapFromMemory(
             (UINT)width, (UINT)height, GUID_WICPixelFormat32bppBGRA,
-            (UINT)stride, (UINT)stride * (UINT)height,
+            (UINT)stride, bytes,
             const_cast<BYTE*>(bgra), &bmp)))
         return 0;
 

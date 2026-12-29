@@ -441,8 +441,12 @@ public sealed class FileTransferTests
         File.WriteAllBytes(src, []);
         var ms = new MemoryStream();
         var ft = new FileTransfer(new SessionChannel(ms), d.Path);
-        await ft.SendFileAsync(src);
-        await ft.SendFileAsync(src);
+        foreach (var id in new[] { 1, 2 })
+        {
+            var sending = ft.SendFileAsync(src);
+            ft.OnResult(id, ok: true);
+            await sending;
+        }
 
         ms.Position = 0;
         var r = new SessionChannel(ms);

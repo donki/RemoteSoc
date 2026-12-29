@@ -80,9 +80,9 @@ Write-Host "  Cliente remoto:  client-remoto\RemoteSocRemoto.exe" -ForegroundCol
 
 Write-Host "== Compilando APK Android ==" -ForegroundColor Cyan
 # EmbedAssembliesIntoApk: APK autónomo instalable suelto (sin Fast Deployment).
-dotnet build (Join-Path $repo "client-android\RemoteSoc.Android\RemoteSoc.Android.csproj") -c Debug -p:EmbedAssembliesIntoApk=true --nologo -v q
+dotnet build (Join-Path $repo "client-android\RemoteSoc.Android\RemoteSoc.Android.csproj") -c Release -p:AndroidPackageFormat=apk --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "Fallo build Android." }
-$apk = Get-ChildItem (Join-Path $repo "client-android\RemoteSoc.Android\bin\Debug\net10.0-android") -Filter "*-Signed.apk" |
+$apk = Get-ChildItem (Join-Path $repo "client-android\RemoteSoc.Android\bin\Release\net10.0-android") -Filter "*-Signed.apk" |
        Select-Object -First 1
 if ($apk) { Copy-Item $apk.FullName (Join-Path $andr "RemoteSoc.apk") -Force }
 

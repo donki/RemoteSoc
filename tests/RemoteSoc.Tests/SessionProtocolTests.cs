@@ -85,7 +85,9 @@ public sealed class SessionProtocolTests
         // Emisor: escribe offer/chunks/end en el buffer.
         var ms = new MemoryStream();
         var sender = new FileTransfer(new SessionChannel(ms), dstDir);
-        await sender.SendFileAsync(srcPath);
+        var sending = sender.SendFileAsync(srcPath);
+        sender.OnResult(1, ok: true);
+        await sending;
 
         // Receptor: lee el buffer y reensambla.
         ms.Position = 0;
