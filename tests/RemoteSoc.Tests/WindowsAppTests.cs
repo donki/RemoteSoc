@@ -568,11 +568,13 @@ public sealed class WindowsAppTests : IDisposable
 }
 
 /// <summary>Menús con el aspecto común de las apps sOC (General 6.14), sin abrir ninguna ventana.</summary>
+[Collection("UiHooks")]
 public sealed class SocMenuTests
 {
     [Fact]
     public void Cuadro_de_texto_lleva_cortar_copiar_pegar_y_seleccionar_todo()
     {
+        L.Use("es");
         var (read, write) = (UiHooks.ReadClipboard, UiHooks.WriteClipboard);
         string? clipboard = null;
         UiHooks.ReadClipboard = () => clipboard;

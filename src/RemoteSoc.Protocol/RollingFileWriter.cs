@@ -84,7 +84,8 @@ public sealed class RollingFileWriter : IDisposable
         if (!File.Exists(_path)) return;
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
         var dest = Path.Combine(_dir, $"{_stem}-{stamp}{_ext}");
-        try { File.Move(_path, dest, overwrite: true); }
+        for (var n = 1; File.Exists(dest); n++) dest = Path.Combine(_dir, $"{_stem}-{stamp}-{n}{_ext}");   // dos en el mismo milisegundo
+        try { File.Move(_path, dest); }
         catch { /* si falla el rename, se reabrirá y se seguirá anexando */ }
     }
 
