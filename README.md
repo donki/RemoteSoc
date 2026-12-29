@@ -1,13 +1,13 @@
-# RemoteSoc (RSoc)
+# RemoteSoc (RemoteSoc)
 
-Acceso y control remoto self-hosted: servidor de señalización y API (`src/RSocServer`), relay nativo
-(`src/RSocRelay`), cliente de Windows (`client-windows`) y cliente de Android (`client-android`).
+Acceso y control remoto self-hosted: servidor de señalización y API (`src/RemoteSocServer`), relay nativo
+(`src/RemoteSocRelay`), cliente de Windows (`client-windows`) y cliente de Android (`client-android`).
 Cambios en [CHANGELOG.md](CHANGELOG.md); paquetes en las releases del repositorio.
 
 ## Pruebas
 
 A 2026-12-07: **174 pruebas** (173 pasan, también `WindowsAppTests`, que abre las ventanas, 0 fallan; 1 omitida: la de extremo a extremo con
-`RSocRelay.exe`, que solo corre con `RSOC_E2E_RELAY=1`). El banco tarda **unos 19 s** (`dotnet test
+`RemoteSocRelay.exe`, que solo corre con `REMOTESOC_E2E_RELAY=1`). El banco tarda **unos 19 s** (`dotnet test
 --no-build`, con cobertura y el equipo cargado).
 
 - Cobertura sobre toda la app: **53,7 %** (1708 de 3181 líneas ejecutables de C#; antes 50,8 % con

@@ -8,7 +8,7 @@ param([string]$Date)  # opcional, "AAAA.MM.DD" (por defecto hoy)
 
 $ErrorActionPreference = "Stop"
 $repo  = Split-Path -Parent $PSScriptRoot
-$verCs = Join-Path $repo "src\RSoc.Protocol\AppVersion.cs"
+$verCs = Join-Path $repo "src\RemoteSoc.Protocol\AppVersion.cs"
 
 $content = Get-Content $verCs -Raw
 if ($content -notmatch 'Current\s*=\s*"([^"]+)"') { throw "No se encontró AppVersion.Current en $verCs." }
@@ -32,7 +32,7 @@ $content = [regex]::Replace($content, 'Current\s*=\s*"[^"]+"', "Current = `"$new
 Set-Content $verCs $content -Encoding UTF8
 
 # 2) Android: versionCode entero monótono ((yy*10000+MM*100+dd)*100+N) y displayVersion.
-$andCsproj = Join-Path $repo "client-android\RSoc.Android\RSoc.Android.csproj"
+$andCsproj = Join-Path $repo "client-android\RemoteSoc.Android\RemoteSoc.Android.csproj"
 $code = ((($y - 2000) * 10000) + ($m * 100) + $d) * 100 + $build
 $a = Get-Content $andCsproj -Raw
 $a = [regex]::Replace($a, '<ApplicationVersion>[^<]*</ApplicationVersion>', "<ApplicationVersion>$code</ApplicationVersion>")

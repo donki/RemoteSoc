@@ -1,4 +1,4 @@
-# Compila RSocClientCore (núcleo nativo del cliente Windows) a DLL con MSVC.
+# Compila RemoteSocClientCore (núcleo nativo del cliente Windows) a DLL con MSVC.
 # Captura DXGI + inyección de input. No requiere cmake.
 [CmdletBinding()]
 param(
@@ -7,9 +7,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$srcDir   = Join-Path $repoRoot "client-windows\RSocClientCore"
+$srcDir   = Join-Path $repoRoot "client-windows\RemoteSocClientCore"
 $outDir   = Join-Path $srcDir "bin"
-$dll      = Join-Path $outDir "RSocClientCore.dll"
+$dll      = Join-Path $outDir "RemoteSocClientCore.dll"
 
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
@@ -23,13 +23,13 @@ $vcvars = $vcvarsCandidates | Where-Object { Test-Path $_ } | Select-Object -Fir
 if (-not $vcvars) { throw "No se encontró vcvars64.bat (BuildTools/VS 2022)." }
 
 $opt = if ($Configuration -eq "Debug") { "/Od /Zi" } else { "/O2" }
-$clCmd = "cl /nologo /LD /EHsc $opt /std:c++17 /DRSOC_CORE_EXPORTS " +
-         "/I`"$srcDir\include`" `"$srcDir\src\rsoc_core.cpp`" `"$srcDir\src\rsoc_codec.cpp`" " +
+$clCmd = "cl /nologo /LD /EHsc $opt /std:c++17 /DREMOTESOC_CORE_EXPORTS " +
+         "/I`"$srcDir\include`" `"$srcDir\src\remotesoc_core.cpp`" `"$srcDir\src\remotesoc_codec.cpp`" " +
          "d3d11.lib dxgi.lib user32.lib windowscodecs.lib ole32.lib /Fe:`"$dll`" /Fo:`"$outDir\\`""
 $full = "call `"$vcvars`" >nul && $clCmd"
 
-Write-Host "Compilando RSocClientCore ($Configuration)..." -ForegroundColor Cyan
+Write-Host "Compilando RemoteSocClientCore ($Configuration)..." -ForegroundColor Cyan
 & cmd.exe /c $full
-if ($LASTEXITCODE -ne 0) { throw "Fallo la compilación de RSocClientCore (cl exit $LASTEXITCODE)." }
+if ($LASTEXITCODE -ne 0) { throw "Fallo la compilación de RemoteSocClientCore (cl exit $LASTEXITCODE)." }
 if (-not (Test-Path $dll)) { throw "No se generó $dll." }
 Write-Host "OK -> $dll" -ForegroundColor Green

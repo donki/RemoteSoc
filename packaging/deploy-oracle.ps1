@@ -1,8 +1,8 @@
-# Despliega RSoc (RSocServer + RSocRelay) en una VM Windows de Oracle Cloud (OCI) desde la
+# Despliega RemoteSoc (RemoteSocServer + RemoteSocRelay) en una VM Windows de Oracle Cloud (OCI) desde la
 # máquina de desarrollo, usando PowerShell Remoting (WinRM).
 #
 # Hace tres cosas:
-#   1) Build "solo servidor" en build\server\  (RSocRelay.exe + RSocServer\publish + install-service.ps1).
+#   1) Build "solo servidor" en build\server\  (RemoteSocRelay.exe + RemoteSocServer\publish + install-service.ps1).
 #      Reutiliza build-relay.ps1 y dotnet publish; NO compila cliente ni Android.
 #   2) Copia ese build a la VM (RemoteDir) por la sesión WinRM.
 #   3) Ejecuta install-service.ps1 en la VM: instala/arranca los servicios y abre el firewall local.
@@ -26,7 +26,7 @@ param(
     [pscredential]$Credential,                        # si no se pasa, se pide por consola
     [int]$RelayPort = 21117,
     [int]$ApiPort   = 21114,
-    [string]$RemoteDir = "C:\RSoc",                   # destino en la VM
+    [string]$RemoteDir = "C:\RemoteSoc",                   # destino en la VM
     [string]$RelayHost,                               # IP/DNS PÚBLICO del relay que se anuncia a los
                                                       # clientes (por defecto = VmHost). Debe ser
                                                       # alcanzable desde otras redes, no una IP de LAN.
@@ -62,28 +62,28 @@ if ($SkipBuild) {
     # Relay nativo (C++/winsock).
     & (Join-Path $PSScriptRoot "build-relay.ps1") -Configuration $Configuration
 
-    # RSocServer (API/señalización) self-contained.
-    dotnet publish (Join-Path $repo "src\RSocServer\RSocServer.csproj") `
+    # RemoteSocServer (API/señalización) self-contained.
+    dotnet publish (Join-Path $repo "src\RemoteSocServer\RemoteSocServer.csproj") `
         -c $Configuration -r $Runtime --self-contained true `
-        -o (Join-Path $staging "RSocServer") --nologo
-    if ($LASTEXITCODE -ne 0) { throw "Fallo publish RSocServer." }
+        -o (Join-Path $staging "RemoteSocServer") --nologo
+    if ($LASTEXITCODE -ne 0) { throw "Fallo publish RemoteSocServer." }
 
-    Copy-Item (Join-Path $repo "src\RSocRelay\bin\RSocRelay.exe") $staging -Force
+    Copy-Item (Join-Path $repo "src\RemoteSocRelay\bin\RemoteSocRelay.exe") $staging -Force
     Copy-Item (Join-Path $PSScriptRoot "install-service.ps1")     $staging -Force
 
     # Artefactos de autoactualización (si hay cliente/APK de un build-dist previo).
     $cliDir = Join-Path $repo "build\client"
-    $apkPath = Join-Path $repo "build\android\RSoc.apk"
+    $apkPath = Join-Path $repo "build\android\RemoteSoc.apk"
     if (Test-Path $cliDir) {
         & (Join-Path $PSScriptRoot "pack-updates.ps1") `
-            -ServerBase (Join-Path $staging "RSocServer") -ClientDir $cliDir -ApkPath $apkPath
+            -ServerBase (Join-Path $staging "RemoteSocServer") -ClientDir $cliDir -ApkPath $apkPath
     } else {
         Write-Warning "Sin build\client: el servidor irá SIN artefactos de autoactualización. Ejecuta build-dist.ps1 antes para incluirlos."
     }
 }
 
 # Verificación mínima de que el build trae lo que install-service.ps1 espera.
-foreach ($must in @("RSocRelay.exe", "install-service.ps1", "RSocServer\RSocServer.exe")) {
+foreach ($must in @("RemoteSocRelay.exe", "install-service.ps1", "RemoteSocServer\RemoteSocServer.exe")) {
     if (-not (Test-Path (Join-Path $staging $must))) { throw "El build no contiene '$must' en $staging." }
 }
 
@@ -120,7 +120,7 @@ try {
         param($dir)
         if (Test-Path $dir) {
             # Detiene servicios previos para liberar los .exe antes de sobrescribir.
-            foreach ($svc in @("RSocServer", "RSocRelay")) {
+            foreach ($svc in @("RemoteSocServer", "RemoteSocRelay")) {
                 if (Get-Service $svc -ErrorAction SilentlyContinue) { sc.exe stop $svc | Out-Null }
             }
             Start-Sleep -Seconds 1
@@ -133,12 +133,12 @@ try {
     Write-Host "== Copiando build a la VM ==" -ForegroundColor Cyan
     Copy-Item -Path (Join-Path $staging '*') -Destination $RemoteDir -ToSession $session -Recurse -Force
 
-    # Fija en rsoc-server-config.json el host PÚBLICO del relay y los puertos. Es lo que evita el
+    # Fija en remotesoc-server-config.json el host PÚBLICO del relay y los puertos. Es lo que evita el
     # "conexión denegada" desde otras redes: el servidor debe anunciar una dirección alcanzable.
-    Write-Host "== Configurando relay público $RelayHost`:$RelayPort en rsoc-server-config.json ==" -ForegroundColor Cyan
+    Write-Host "== Configurando relay público $RelayHost`:$RelayPort en remotesoc-server-config.json ==" -ForegroundColor Cyan
     Invoke-Command -Session $session -ScriptBlock {
         param($dir, $relayHost, $relayPort, $apiPort)
-        $cfgPath = Join-Path $dir 'RSocServer\rsoc-server-config.json'
+        $cfgPath = Join-Path $dir 'RemoteSocServer\remotesoc-server-config.json'
         if (-not (Test-Path $cfgPath)) { throw "No existe $cfgPath en la VM." }
         $j = Get-Content $cfgPath -Raw | ConvertFrom-Json
         $j.Relay.Host = $relayHost
@@ -168,7 +168,7 @@ try {
         & (Join-Path $dir 'install-service.ps1') -RelayPort $rp -ApiPort $ap
 
         # Estado final de los servicios.
-        Get-Service RSocRelay, RSocServer | Format-Table Name, Status, StartType -AutoSize | Out-String
+        Get-Service RemoteSocRelay, RemoteSocServer | Format-Table Name, Status, StartType -AutoSize | Out-String
     } -ArgumentList $RemoteDir, $RelayPort, $ApiPort | Write-Host
 }
 finally {
@@ -180,4 +180,4 @@ Write-Host "  VM:    $VmHost" -ForegroundColor Green
 Write-Host "  API:   http://$VmHost`:$ApiPort   (TCP $ApiPort)" -ForegroundColor Green
 Write-Host "  Relay: $VmHost`:$RelayPort         (TCP $RelayPort)" -ForegroundColor Green
 Write-Host "  Recuerda abrir $ApiPort y $RelayPort en la Security List / NSG de OCI (ingress)." -ForegroundColor Yellow
-Write-Host "  Edita $RemoteDir\RSocServer\rsoc-server-config.json en la VM y reinicia servicios si cambias IPs/credenciales." -ForegroundColor Yellow
+Write-Host "  Edita $RemoteDir\RemoteSocServer\remotesoc-server-config.json en la VM y reinicia servicios si cambias IPs/credenciales." -ForegroundColor Yellow

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cobertura con coverlet: incluye el ensamblado de pruebas porque lleva enlazado código de la app
+     (client-windows/RemoteSoc.WindowsApp/ClientConfig.cs); las clases de prueba (RemoteSoc.Tests.*) se quitan
+     luego en ReportGenerator con -classfilters:-RemoteSoc.Tests.* -->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <IncludeTestAssembly>true</IncludeTestAssembly>
+          <ExcludeByAttribute>GeneratedCodeAttribute</ExcludeByAttribute>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

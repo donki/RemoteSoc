@@ -1,12 +1,12 @@
 # Pruebas con cobertura (constitucion General 8.6). Uso, desde cualquier carpeta:
 #   pwsh tools/cobertura.ps1 [--detalle]
-# Compila y pasa tests/RSoc.Tests (WinForms en un hilo STA, servidor en proceso). El cliente Android
-# no se compila en el banco: entra estimado. La E2E con RSocRelay.exe solo corre con RSOC_E2E_RELAY=1.
+# Compila y pasa tests/RemoteSoc.Tests (WinForms en un hilo STA, servidor en proceso). El cliente Android
+# no se compila en el banco: entra estimado. La E2E con RemoteSocRelay.exe solo corre con REMOTESOC_E2E_RELAY=1.
 # Da la cobertura de toda la app, que cuenta solo codigo ejecutable (General 8.6, 2026-11-25), con el
 # script comun Mobile/Shared/cobertura-app.py; lo que el banco no compila entra estimado y sin cubrir.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
-$tests = Join-Path $repo 'tests\RSoc.Tests'
+$tests = Join-Path $repo 'tests\RemoteSoc.Tests'
 $results = Join-Path $tests 'TestResults'
 if (Test-Path $results) { Remove-Item $results -Recurse -Force }
 

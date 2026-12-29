@@ -1,0 +1,19 @@
+{
+  "_comment": "Configuración del cliente RemoteSoc. Cambia Server por https://IP:puerto del servidor (la API es siempre HTTPS). Rellena las credenciales: no hay valores por defecto.",
+
+  "Server": "https://127.0.0.1:21114",
+
+  "ApiUser": "",
+  "ApiPassword": "",
+
+  "ConnectionPassword": "",
+
+  "_comment_certs": "Aceptar certificados autofirmados (true por defecto). Ponlo en false solo con certificados de una CA de confianza.",
+  "AcceptSelfSignedCerts": true,
+
+  "RelayHost": "127.0.0.1",
+  "RelayPort": 21117,
+
+  "DeviceId": "",
+  "Alias": ""
+}

@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="RemoteSoc.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RemoteSoc.Client\RemoteSoc.Client.csproj" />
+    <ProjectReference Include="..\..\src\RemoteSoc.Protocol\RemoteSoc.Protocol.csproj" />
+  </ItemGroup>
+
+  <!-- Copia el núcleo nativo (DXGI/WIC/input) junto al ejecutable para el P/Invoke.
+       En publish single-file se embebe en el .exe (self-extract) gracias a
+       IncludeAllContentForSelfExtract; la config JSON se mantiene FUERA (editable). -->
+  <ItemGroup>
+    <None Include="..\RemoteSocClientCore\bin\RemoteSocClientCore.dll"
+          Condition="Exists('..\RemoteSocClientCore\bin\RemoteSocClientCore.dll')">
+      <Link>RemoteSocClientCore.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="remotesoc-client-conf.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <!-- No empaquetar dentro del single-file: debe quedar suelta junto al .exe. -->
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </None>
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>remotesoc.ico</ApplicationIcon>
+  </PropertyGroup>
+
+</Project>
