@@ -107,3 +107,27 @@ dotnet test RemoteSoc.slnx --no-build
 pwsh tools/cobertura.ps1             # pruebas + cobertura de toda la app + tiempo
 pwsh tools/cobertura.ps1 --detalle   # y la cifra de cada fichero
 ```
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+The application is in process: until it is approved, the Windows executables are not signed.
+
+- Committer, reviewer and approver: [donki](https://github.com/donki). Every release is approved by hand.
+- Only executables built from this repository by its [GitHub Actions workflow](.github/workflows/build.yml) are signed.
+
+## Privacy policy
+
+RemoteSoc has no telemetry, ads or accounts, and its authors receive no data. The programs only talk to:
+
+- the RemoteSoc server that the user installs and configures (computer name, alias, group, address and connection password, the
+  last one kept in memory only) and, through it, the computer being controlled;
+- GitHub, to look for new versions, when the server has none;
+- Google Drive or OneDrive, only if the user chooses to store the settings there, encrypted with a passphrase.
+
+The program on the controlled computer shows in its window how many sessions are open; the optional service has no window. To remove the programs, delete
+their folder; the service is removed from Windows Settings, Apps.
+
+## License
+
+[MIT](LICENSE).

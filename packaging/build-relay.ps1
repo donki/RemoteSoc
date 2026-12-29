@@ -1,4 +1,4 @@
-# Compila RemoteSocRelay (C++) con MSVC. No requiere cmake.
+﻿# Compila RemoteSocRelay (C++) con MSVC. No requiere cmake.
 # Carga el entorno de desarrollador de BuildTools 2022 (vcvars64) y llama a cl.exe.
 [CmdletBinding()]
 param(
@@ -14,21 +14,16 @@ $exePath  = Join-Path $outDir "RemoteSocRelay.exe"
 
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-# Localiza vcvars64.bat (BuildTools 2022 o Visual Studio 2022).
-$vcvarsCandidates = @(
-    "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat",
-    "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat",
-    "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat",
-    "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-)
-$vcvars = $vcvarsCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $vcvars) { throw "No se encontró vcvars64.bat (BuildTools/VS 2022)." }
+. (Join-Path $PSScriptRoot "msvc.ps1")
+$vcvars = Get-VcVars
+$rc = Join-Path $outDir "version.rc"
+New-VersionResource $rc "RemoteSocRelay.exe" "RemoteSoc relay"
 
 $opt = if ($Configuration -eq "Debug") { "/Od /Zi" } else { "/O2" }
 
 # Compila dentro del entorno vcvars (cmd) y captura el código de salida.
-$clCmd = "cl /nologo /EHsc $opt /std:c++17 `"$srcDir\relay.cpp`" ws2_32.lib /Fe:`"$exePath`" /Fo:`"$outDir\\`""
-$full  = "call `"$vcvars`" >nul && $clCmd"
+$clCmd = "cl /nologo /EHsc $opt /std:c++17 `"$srcDir\relay.cpp`" ws2_32.lib `"$outDir\version.res`" /Fe:`"$exePath`" /Fo:`"$outDir\\`""
+$full  = "call `"$vcvars`" >nul && rc /nologo `"$rc`" && $clCmd"
 
 Write-Host "Compilando RemoteSocRelay ($Configuration)..." -ForegroundColor Cyan
 & cmd.exe /c $full

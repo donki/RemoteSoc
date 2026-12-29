@@ -1,0 +1,58 @@
+# Compila y prueba en GitHub lo de Windows y, si ya hay cuenta en SignPath, lo manda a firmar.
+# SignPath solo firma lo que sale de aquí: así consta que cada ejecutable viene de este código.
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Compilar
+        shell: pwsh
+        run: ./packaging/build-dist.ps1 -NoVersionBump -NoAndroid
+      - name: Probar
+        shell: pwsh
+        env:
+          REMOTESOC_E2E_RELAY: '1'
+        run: dotnet test tests/RemoteSoc.Tests/RemoteSoc.Tests.csproj -c Release --nologo
+      - name: Reunir los ejecutables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory unsigned | Out-Null
+          Copy-Item build/server/RemoteSocServer/RemoteSocServer.exe, build/server/RemoteSocRelay.exe, build/client-gestor/RemoteSocGestor.exe, build/client-remoto/RemoteSocRemoto.exe unsigned
+          Get-ChildItem unsigned | ForEach-Object { "{0} {1} {2}" -f $_.Name, $_.VersionInfo.ProductName, $_.VersionInfo.FileVersion }
+      - id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: unsigned/*.exe
+          if-no-files-found: error
+      - name: Firmar
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed
+          path: signed/*.exe
+          if-no-files-found: error

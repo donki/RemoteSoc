@@ -1,0 +1,13 @@
+<Project>
+  <!-- La versión sale de AppVersion.cs, que es la única que se toca, y va en las propiedades de cada ejecutable. -->
+  <PropertyGroup>
+    <RsVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)src/RemoteSoc.Protocol/AppVersion.cs')), 'Current = .([0-9.]+)').Groups[1].Value)</RsVersion>
+    <Version>$(RsVersion)</Version>
+    <FileVersion>$(RsVersion)</FileVersion>
+    <AssemblyVersion>$(RsVersion)</AssemblyVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>RemoteSoc</Product>
+    <Company>sOCratic</Company>
+    <Copyright>Copyright (c) 2026 donki. MIT License</Copyright>
+  </PropertyGroup>
+</Project>
