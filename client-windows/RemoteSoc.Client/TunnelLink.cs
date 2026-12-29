@@ -47,6 +47,7 @@ public sealed class TunnelLink : IAsyncDisposable
     private readonly SslStream _ssl;
     private readonly SessionChannel _channel;
     private readonly bool _isAgent;
+    private string _peer = "";   // para el registro: quién fue a dónde
     private readonly ConcurrentDictionary<int, Conduit> _conduits = new();
     private readonly CancellationTokenSource _stop = new();
     private Task _running = Task.CompletedTask;
@@ -86,10 +87,10 @@ public sealed class TunnelLink : IAsyncDisposable
     }
 
     /// <summary>Lado que presta su red. Con <paramref name="allowed"/> a false contesta que no y cierra.</summary>
-    public static async Task ServeAsync(Stream relay, X509Certificate2 certificate, string sessionKey, bool allowed, CancellationToken ct = default)
+    public static async Task ServeAsync(Stream relay, X509Certificate2 certificate, string sessionKey, bool allowed, CancellationToken ct = default, string peer = "")
     {
         var ssl = new SslStream(relay, leaveInnerStreamOpen: false);
-        await using var link = new TunnelLink(ssl, isAgent: true);
+        await using var link = new TunnelLink(ssl, isAgent: true) { _peer = peer };
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             limit.CancelAfter(TimeSpan.FromSeconds(15));
@@ -229,11 +230,11 @@ public sealed class TunnelLink : IAsyncDisposable
             }
             catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException)
             {
-                FileLog.Warn($"Túnel: no se llega a {host}:{port} ({ex.Message})");
+                FileLog.Warn($"Túnel de '{_peer}': no se llega a {host}:{port} ({ex.Message})");
             }
             await _channel.SendTunnelOpenedAsync(id, ok, _stop.Token);
             if (!ok) return;
-            FileLog.Info($"Túnel abierto hacia {host}:{port}");
+            FileLog.Info($"Túnel de '{_peer}' abierto hacia {host}:{port}");
             complete = await PumpAsync(id, conduit, tcp.Client, _stop.Token);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { /* sesión cerrada */ }

@@ -28,6 +28,7 @@ public sealed class GatewayAgent(RegistryStore store, IConfiguration config, X50
         var alias = config["Gateway:Alias"] is { Length: > 0 } a ? a : Environment.MachineName;
         var registration = new RegisterRequest(id, alias, RegistryStore.HashPassword(password),
             SelfSignedCert.Fingerprint(certificate), config["Gateway:Group"] ?? "", ClientKind.Gateway);
+        FileLog.Init(Path.Combine(AppContext.BaseDirectory, "logs"), "Tuneles.log");   // quién fue a dónde
         log.LogInformation("El servidor se ofrece como salida de túneles ({Id})", id);
 
         var next = DateTimeOffset.MinValue;
@@ -50,7 +51,7 @@ public sealed class GatewayAgent(RegistryStore store, IConfiguration config, X50
             using var relay = await RelayConnection.OpenAsync(ticket with { RelayHost = "127.0.0.1" }, ct);
             bool allowed = ticket.Mode == SessionMode.Tunnel;   // aquí no hay pantalla que enseñar
             log.LogInformation("Túneles de '{Peer}' {Result} (sesión {Session})", ticket.Peer, allowed ? "aceptados" : "denegados", ticket.SessionId);
-            await TunnelLink.ServeAsync(relay.Stream, certificate, ticket.SessionKey, allowed, ct);
+            await TunnelLink.ServeAsync(relay.Stream, certificate, ticket.SessionKey, allowed, ct, ticket.Peer);
             log.LogInformation("Túneles de '{Peer}' finalizados (sesión {Session})", ticket.Peer, ticket.SessionId);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

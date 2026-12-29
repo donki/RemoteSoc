@@ -27,7 +27,7 @@ $ecdsa.ImportFromPem([IO.File]::ReadAllText($SigningKey))
 # Solo se habla con el servidor cuyo certificado tiene la huella conocida.
 $print = $c.ServerCertSha256.Replace(":", "").Trim()
 $handler = [Net.Http.SocketsHttpHandler]::new()
-Add-Type -ReferencedAssemblies System.Net.Security, System.Security.Cryptography, System.Collections, System.Runtime -TypeDefinition @"
+Add-Type -ReferencedAssemblies System.Net.Security, System.Security.Cryptography, System.Collections, System.Runtime, System.Net.Primitives -TypeDefinition @"
 public static class RemoteSocPin {
     public static System.Net.Security.RemoteCertificateValidationCallback For(string print) =>
         (s, c, ch, e) => c != null && System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(c.GetRawCertData())).Equals(print, System.StringComparison.OrdinalIgnoreCase);

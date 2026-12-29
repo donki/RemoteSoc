@@ -424,6 +424,14 @@ public sealed class WindowsAppTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData("RemoteSocGestor", ClientRole.Remote, ClientRole.Manager)]
+    [InlineData("RemoteSocRemoto", ClientRole.Manager, ClientRole.Remote)]
+    [InlineData("RemoteSocClient", ClientRole.Manager, ClientRole.Manager)]   // sin rol en el nombre, manda la configuración
+    [InlineData("RemoteSoc.WindowsApp", ClientRole.Remote, ClientRole.Remote)]
+    public void ElRolSaleDelNombreDelPrograma(string exe, string configured, string expected) =>
+        Assert.Equal(expected, RemoteSoc.WindowsApp.Program.ResolveRole(new ClientConfig { Role = configured }, exe));
+
     [Fact]
     public void Tuneles_SeAbrenSeGuardanSeCierranYSeBorran()
     {

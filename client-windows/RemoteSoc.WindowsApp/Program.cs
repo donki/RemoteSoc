@@ -29,7 +29,7 @@ internal static class Program
         //   1) El nombre del ejecutable (RemoteSocRemoto.exe / RemoteSocGestor.exe): así un mismo publish
         //      ofrece los dos roles como binarios distintos junto a los mismos DLL.
         //   2) La config (remotesoc-client-conf.json / REMOTESOC_ROLE) si el nombre no lo indica.
-        cfg.Role = ResolveRole(cfg);
+        cfg.Role = ResolveRole(cfg, Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? ""));
         if (ServerAddresses.Parse(cfg.Server).Count == 0 && !SettingsDialog.Edit(cfg)) return; // sin servidor no hay nada que hacer
         FileLog.Info($"Rol={cfg.Role} · alias='{cfg.Alias}' · deviceId='{cfg.DeviceId}' · grupo='{cfg.Group}' · servidor='{cfg.Server}'");
 
@@ -40,11 +40,11 @@ internal static class Program
         finally { FileLog.Info("=== Cierre del cliente ==="); FileLog.Dispose(); }
     }
 
-    private static string ResolveRole(ClientConfig cfg)
+    /// <summary>Ojo: el nombre del programa ya empieza por «Remote», así que se busca «remoto» entero.</summary>
+    internal static string ResolveRole(ClientConfig cfg, string exe)
     {
-        var exe = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "").ToLowerInvariant();
-        if (exe.Contains("remot")) return ClientRole.Remote;
-        if (exe.Contains("gestor") || exe.Contains("manager")) return ClientRole.Manager;
+        if (exe.Contains("gestor", StringComparison.OrdinalIgnoreCase) || exe.Contains("manager", StringComparison.OrdinalIgnoreCase)) return ClientRole.Manager;
+        if (exe.Contains("remoto", StringComparison.OrdinalIgnoreCase)) return ClientRole.Remote;
         return cfg.IsManager ? ClientRole.Manager : ClientRole.Remote;
     }
 

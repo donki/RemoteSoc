@@ -15,12 +15,12 @@ public static class FileLog
     private static readonly object _gate = new();
 
     /// <summary>Inicializa el log en <paramref name="dir"/> (se crea si no existe). Idempotente.</summary>
-    public static void Init(string dir)
+    public static void Init(string dir, string fileName = "RemoteSocClient.log")
     {
         lock (_gate)
         {
             if (_writer is not null) return;
-            try { _writer = new RollingFileWriter(Path.Combine(dir, "RemoteSocClient.log"), 10L * 1024 * 1024, TimeSpan.FromDays(7)); }
+            try { _writer = new RollingFileWriter(Path.Combine(dir, fileName), 10L * 1024 * 1024, TimeSpan.FromDays(7)); }
             catch { _writer = null; }
         }
     }

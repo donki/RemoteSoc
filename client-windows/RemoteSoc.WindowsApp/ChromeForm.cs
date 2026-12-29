@@ -170,7 +170,7 @@ public class ChromeForm : Form
         bool allowed = cfg.AllowTunnels && (!cfg.ConfirmAccess || (bool)Invoke(new Func<bool>(() => SocDialog.AskAllow(ticket.Peer, Alert, tunnel: true)))!);
         FileLog.Info($"Túneles de '{ticket.Peer}' {(allowed ? "ACEPTADOS" : "DENEGADOS")} (sesión {ticket.SessionId})");
         if (allowed) { lock (_tunnelPeers) _tunnelPeers.Add(who); changed(); }
-        try { await TunnelLink.ServeAsync(relay.Stream, AgentIdentity.Certificate, ticket.SessionKey, allowed, ct); }
+        try { await TunnelLink.ServeAsync(relay.Stream, AgentIdentity.Certificate, ticket.SessionKey, allowed, ct, who); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex) { FileLog.Warn($"Túneles de '{ticket.Peer}' terminados con error", ex); }
         finally

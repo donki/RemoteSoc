@@ -22,7 +22,7 @@ internal sealed class TunnelsDialog : SocDialog
 
     /// <param name="connect">Abre la sesión con el equipo (pide la contraseña y avisa si falla).</param>
     public TunnelsDialog(ClientConfig cfg, DeviceInfo device, TunnelManager tunnels, Func<DeviceInfo, Task<bool>> connect)
-        : base(L.T("Túneles por «{0}»", device.Alias), 520, 500)
+        : base(L.T("Túneles por «{0}»", device.Alias), 520, 560)
     {
         _cfg = cfg; _device = device; _tunnels = tunnels; _connect = connect;
         _target = new Field(L.T("Destino en la otra red (equipo:puerto)"), "", placeholder: "192.168.1.20:443");
@@ -123,7 +123,7 @@ internal sealed class TunnelsDialog : SocDialog
 
     private static SocButton Small(string glyph, string tip, string name, Action click)
     {
-        var b = new SocButton(glyph, kind: ButtonKind.Ghost, tip: tip) { Name = name, BackColor = Theme.Current.CardBackground };
+        var b = new SocButton(glyph, kind: ButtonKind.Ghost, tip: tip) { Name = name };
         b.Click += (_, _) => click();
         return b;
     }

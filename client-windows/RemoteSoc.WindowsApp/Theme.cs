@@ -128,7 +128,10 @@ internal sealed class SocButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         var t = Theme.Current;
-        var back = Parent?.BackColor ?? t.PageBackground;
+        // El fondo de verdad: un contenedor transparente no tiene color propio (saldría negro).
+        var solidParent = Parent;
+        while (solidParent is { BackColor.A: < 255 }) solidParent = solidParent.Parent;
+        var back = solidParent?.BackColor ?? t.PageBackground;
         e.Graphics.Clear(back);
         var (fill, fore, border) = Kind switch
         {
