@@ -58,10 +58,10 @@ public sealed class RemoteSocApiClient(HttpClient http)
 
     /// <summary>Abre sesión contra un dispositivo destino (lado controlador). Requiere login.</summary>
     public async Task<SessionTicket> CreateSessionAsync(string fromDeviceId, string toDeviceId,
-        string connectionPassword, CancellationToken ct = default)
+        string connectionPassword, CancellationToken ct = default, string mode = SessionMode.Control)
     {
         var resp = await http.PostAsJsonAsync("/api/sessions",
-            new CreateSessionRequest(fromDeviceId, toDeviceId, connectionPassword), Json, ct);
+            new CreateSessionRequest(fromDeviceId, toDeviceId, connectionPassword, mode), Json, ct);
         resp.EnsureSuccessStatusCode();
         return WithRelayHost((await resp.Content.ReadFromJsonAsync<SessionTicket>(Json, ct))!, resp);
     }

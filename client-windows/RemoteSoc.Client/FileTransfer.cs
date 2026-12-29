@@ -70,10 +70,12 @@ public sealed class FileTransfer : IDisposable
 
     public void OnOffer(int id, string name, long length)
     {
-        var dest = Unique(Path.Combine(_downloadDir, SafeFileName(name)));
         if (_incoming.TryRemove(id, out var previous)) previous.Dispose(); // oferta repetida con el mismo id
-        _incoming[id] = new FileStream(dest, FileMode.Create, FileAccess.Write);
-        _incomingPaths[id] = (dest, length);
+        _incomingPaths.TryRemove(id, out _);
+        // Si no se puede crear, se rechaza este fichero al llegar su final (OnEnd), no se corta la sesión.
+        if (CreateUnique(Path.Combine(_downloadDir, SafeFileName(name))) is not { } file) return;
+        _incoming[id] = file;
+        _incomingPaths[id] = (file.Name, length);
     }
 
     public void OnChunk(int id, byte[] data)
@@ -161,16 +163,19 @@ public sealed class FileTransfer : IDisposable
         return n.Length == 0 ? "archivo" : n;
     }
 
-    private static string Unique(string path)
+    /// <summary>Crea el fichero con el primer nombre libre; null si la carpeta no deja escribir. Se crea con
+    /// CreateNew, y no mirando antes si existe: otra sesión puede estar recibiendo el mismo nombre a la vez.</summary>
+    private static FileStream? CreateUnique(string path)
     {
-        if (!File.Exists(path)) return path;
         var dir = Path.GetDirectoryName(path)!;
         var name = Path.GetFileNameWithoutExtension(path);
         var ext = Path.GetExtension(path);
-        for (int i = 1; ; i++)
+        for (int i = 0; ; i++)
         {
-            var candidate = Path.Combine(dir, $"{name} ({i}){ext}");
-            if (!File.Exists(candidate)) return candidate;
+            var candidate = i == 0 ? path : Path.Combine(dir, $"{name} ({i}){ext}");
+            try { return new FileStream(candidate, FileMode.CreateNew, FileAccess.Write); }
+            catch (IOException) when (File.Exists(candidate)) { /* ocupado: el siguiente */ }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
         }
     }
 }

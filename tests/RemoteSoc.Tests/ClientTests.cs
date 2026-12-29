@@ -419,6 +419,35 @@ public sealed class FileTransferTests
     }
 
     [Fact]
+    public void Two_sessions_receiving_the_same_name_at_once_get_two_files()
+    {
+        using var d = new TempDir();
+        using var one = new FileTransfer(new SessionChannel(new MemoryStream()), d.Path);
+        using var two = new FileTransfer(new SessionChannel(new MemoryStream()), d.Path);
+        one.OnOffer(1, "a.txt", 1);
+        two.OnOffer(1, "a.txt", 1);
+        one.OnChunk(1, [1]); two.OnChunk(1, [2]);
+        one.OnEnd(1); two.OnEnd(1);
+        Assert.Equal(new byte[] { 1 }, File.ReadAllBytes(d.File("a.txt")));
+        Assert.Equal(new byte[] { 2 }, File.ReadAllBytes(d.File("a (1).txt")));
+    }
+
+    [Fact]
+    public void A_folder_that_cannot_be_written_rejects_the_file_not_the_session()
+    {
+        using var d = new TempDir();
+        var dir = Path.Combine(d.Path, "fuera");
+        using var ft = new FileTransfer(new SessionChannel(new MemoryStream()), dir);
+        var received = 0;
+        ft.FileReceived += _ => received++;
+        Directory.Delete(dir);
+        ft.OnOffer(1, "a.txt", 1);
+        ft.OnChunk(1, [1]);
+        ft.OnEnd(1);
+        Assert.Equal(0, received);
+    }
+
+    [Fact]
     public void A_repeated_offer_closes_the_previous_file()
     {
         using var d = new TempDir();

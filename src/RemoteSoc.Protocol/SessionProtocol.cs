@@ -41,6 +41,14 @@ public enum SessionMessageType : byte
     Ping = 15,         // [8 marca], cualquiera de los dos; se devuelve tal cual en Pong
     Pong = 16,
     FileResult = 17,   // [4 id][1 ok]: el que recibe confirma que el fichero ha llegado entero (o no)
+
+    // Túneles: sesión aparte, sin imagen (SessionTicket.Mode = SessionMode.Tunnel).
+    TunnelReady = 18,  // agente -> controlador, lo primero: [1 permitido]
+    TunnelOpen = 19,   // controlador -> agente: [4 id][2 puerto][equipo UTF-8]
+    TunnelOpened = 20, // agente -> controlador: [4 id][1 ok]
+    TunnelData = 21,   // [4 id][bytes]; sin bytes, no hay más en ese sentido
+    TunnelCredit = 22, // [4 id][4 bytes que ya se han entregado]
+    TunnelClose = 23,  // [4 id]
 }
 
 public readonly record struct VideoConfig(int Width, int Height);
@@ -233,6 +241,56 @@ public sealed class SessionChannel(Stream stream)
 
     public static (int Quality, bool Grayscale) ParseSetQuality(byte[] p) =>
         (BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(0)), p.Length > 4 && p[4] != 0);
+
+    // --- Túneles ---
+
+    public ValueTask SendTunnelReadyAsync(bool allowed, CancellationToken ct = default) =>
+        SendAsync(SessionMessageType.TunnelReady, [allowed ? (byte)1 : (byte)0], ct);
+
+    public ValueTask SendTunnelOpenAsync(int id, string host, int port, CancellationToken ct = default)
+    {
+        var name = System.Text.Encoding.UTF8.GetBytes(host);
+        var p = new byte[6 + name.Length];
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(0), id);
+        BinaryPrimitives.WriteUInt16BigEndian(p.AsSpan(4), (ushort)port);
+        name.CopyTo(p.AsSpan(6));
+        return SendAsync(SessionMessageType.TunnelOpen, p, ct);
+    }
+
+    public static (int Id, string Host, int Port) ParseTunnelOpen(byte[] p) =>
+        (ParseTunnelId(p), System.Text.Encoding.UTF8.GetString(p.AsSpan(6)), BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(4)));
+
+    public ValueTask SendTunnelOpenedAsync(int id, bool ok, CancellationToken ct = default)
+    {
+        var p = new byte[5];
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(0), id);
+        p[4] = ok ? (byte)1 : (byte)0;
+        return SendAsync(SessionMessageType.TunnelOpened, p, ct);
+    }
+
+    public static (int Id, bool Ok) ParseTunnelOpened(byte[] p) => (ParseTunnelId(p), p[4] == 1);
+
+    public ValueTask SendTunnelDataAsync(int id, ReadOnlyMemory<byte> data, CancellationToken ct = default)
+    {
+        var p = new byte[4 + data.Length];
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(0), id);
+        data.CopyTo(p.AsMemory(4));
+        return SendAsync(SessionMessageType.TunnelData, p, ct);
+    }
+
+    public ValueTask SendTunnelCreditAsync(int id, int bytes, CancellationToken ct = default)
+    {
+        var p = new byte[8];
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(0), id);
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(4), bytes);
+        return SendAsync(SessionMessageType.TunnelCredit, p, ct);
+    }
+
+    public static (int Id, int Bytes) ParseTunnelCredit(byte[] p) => (ParseTunnelId(p), BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(4)));
+
+    public ValueTask SendTunnelCloseAsync(int id, CancellationToken ct = default) => SendInt32Async(SessionMessageType.TunnelClose, id, ct);
+
+    public static int ParseTunnelId(byte[] p) => BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(0));
 
     private async ValueTask SendAsync(SessionMessageType type, byte[] payload, CancellationToken ct)
     {

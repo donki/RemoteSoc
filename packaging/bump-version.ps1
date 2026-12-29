@@ -1,4 +1,4 @@
-# Sube la versión a formato fecha AAAA.MM.DD.N e incrementa N en cada build.
+﻿# Sube la versión a formato fecha AAAA.MM.DD.N e incrementa N en cada build.
 #   · Si la versión actual ya es de HOY -> N = último + 1.
 #   · Si es de otro día (o no-fecha) -> N = 1.
 # Escribe la constante única AppVersion.Current y, para Android, ApplicationVersion (versionCode
@@ -10,7 +10,7 @@ $ErrorActionPreference = "Stop"
 $repo  = Split-Path -Parent $PSScriptRoot
 $verCs = Join-Path $repo "src\RemoteSoc.Protocol\AppVersion.cs"
 
-$content = Get-Content $verCs -Raw
+$content = [IO.File]::ReadAllText($verCs)
 if ($content -notmatch 'Current\s*=\s*"([^"]+)"') { throw "No se encontró AppVersion.Current en $verCs." }
 $current = $Matches[1]
 
@@ -29,15 +29,15 @@ $newVersion = "$datePrefix.$build"
 
 # 1) Constante única (cliente y servidor).
 $content = [regex]::Replace($content, 'Current\s*=\s*"[^"]+"', "Current = `"$newVersion`"")
-Set-Content $verCs $content -Encoding UTF8
+[IO.File]::WriteAllText($verCs, $content)
 
 # 2) Android: versionCode entero monótono ((yy*10000+MM*100+dd)*100+N) y displayVersion.
 $andCsproj = Join-Path $repo "client-android\RemoteSoc.Android\RemoteSoc.Android.csproj"
 $code = ((($y - 2000) * 10000) + ($m * 100) + $d) * 100 + $build
-$a = Get-Content $andCsproj -Raw
+$a = [IO.File]::ReadAllText($andCsproj)
 $a = [regex]::Replace($a, '<ApplicationVersion>[^<]*</ApplicationVersion>', "<ApplicationVersion>$code</ApplicationVersion>")
 $a = [regex]::Replace($a, '<ApplicationDisplayVersion>[^<]*</ApplicationDisplayVersion>', "<ApplicationDisplayVersion>$newVersion</ApplicationDisplayVersion>")
-Set-Content $andCsproj $a -Encoding UTF8
+[IO.File]::WriteAllText($andCsproj, $a)
 
 Write-Host "Versión: $current -> $newVersion  (Android versionCode $code)" -ForegroundColor Green
 return $newVersion

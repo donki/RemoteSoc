@@ -20,6 +20,15 @@ public static class ClientKind
 {
     public const string Manager = "Manager";
     public const string Remote = "Remote";
+    /// <summary>El propio servidor: no tiene pantalla que controlar, solo presta su red para túneles.</summary>
+    public const string Gateway = "Gateway";
+}
+
+/// <summary>Para qué es una sesión.</summary>
+public static class SessionMode
+{
+    public const string Control = "";
+    public const string Tunnel = "Tunnel";
 }
 
 /// <summary>
@@ -59,7 +68,8 @@ public record AssignGroupRequest(string DeviceId, string Group);
 public record CreateSessionRequest(
     string FromDeviceId,
     string ToDeviceId,
-    string ConnectionPassword);
+    string ConnectionPassword,
+    string Mode = SessionMode.Control);
 
 /// <summary>
 /// Billete de sesión que RemoteSocServer entrega a cada extremo: a dónde conectar (RemoteSocRelay) y
@@ -74,7 +84,8 @@ public record SessionTicket(
     string Role,
     string Peer = "",            // id del otro extremo (para el agente, quién le controla)
     string SessionKey = "",      // secreto que el controlador presenta al agente ya dentro del TLS
-    string PeerCertSha256 = ""); // huella del certificado del agente (la comprueba el controlador)
+    string PeerCertSha256 = "", // huella del certificado del agente (la comprueba el controlador)
+    string Mode = SessionMode.Control);
 
 /// <summary>
 /// Respuesta del servidor a la consulta de actualización (GET /api/update/check). El cliente

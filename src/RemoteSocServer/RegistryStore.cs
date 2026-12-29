@@ -24,7 +24,7 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
         DateTimeOffset LastSeen);
 
     private readonly ConcurrentDictionary<string, DeviceRecord> _devices = new();
-    private readonly ConcurrentDictionary<string, SessionTicket> _pendingByDevice = new();
+    private readonly ConcurrentDictionary<string, ConcurrentQueue<(SessionTicket Ticket, DateTimeOffset At)>> _pendingByDevice = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _apiTokens = new(); // token -> caducidad
     // Grupos reasignados por un gestor. Tienen prioridad sobre el grupo que el equipo declara al
     // registrarse, y sobreviven a los re-registros (el equipo no puede "recuperar" su grupo solo).
@@ -135,19 +135,31 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
         var relayTokenHex = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(RelayProtocol.TokenSize));
 
         var sessionKey = RandomToken(32);
-        _pendingByDevice[req.ToDeviceId] = new SessionTicket(
+        // En cola: dos personas (o un control y un túnel) pueden pedir el mismo equipo a la vez.
+        var pending = _pendingByDevice.GetOrAdd(req.ToDeviceId, _ => new());
+        while (pending.Count >= MaxPending) pending.TryDequeue(out _);
+        pending.Enqueue((new SessionTicket(
             sessionId, RelayHost, RelayPort, relayTokenHex, RelayProtocol.Role.Agent.ToString(),
             Peer: req.FromDeviceId, // el agente sabrá quién le controla
-            SessionKey: sessionKey);
+            SessionKey: sessionKey, Mode: req.Mode), clock.GetUtcNow()));
 
         return new SessionTicket(
             sessionId, RelayHost, RelayPort, relayTokenHex, RelayProtocol.Role.Controller.ToString(),
-            Peer: req.ToDeviceId, SessionKey: sessionKey, PeerCertSha256: target.PublicKey);
+            Peer: req.ToDeviceId, SessionKey: sessionKey, PeerCertSha256: target.PublicKey, Mode: req.Mode);
     }
 
-    /// <summary>El agente sondea su billete pendiente (y lo consume).</summary>
-    public SessionTicket? TakePendingSession(string deviceId) =>
-        _pendingByDevice.TryRemove(deviceId, out var ticket) ? ticket : null;
+    private const int MaxPending = 16;
+    // El relay no espera más a la pareja: un billete más viejo ya no sirve.
+    private static readonly TimeSpan TicketLifetime = TimeSpan.FromSeconds(60);
+
+    /// <summary>El agente sondea su billete pendiente más antiguo (y lo consume).</summary>
+    public SessionTicket? TakePendingSession(string deviceId)
+    {
+        if (!_pendingByDevice.TryGetValue(deviceId, out var pending)) return null;
+        while (pending.TryDequeue(out var next))
+            if (clock.GetUtcNow() - next.At < TicketLifetime) return next.Ticket;
+        return null;
+    }
 
     // --- Utilidades ---
 

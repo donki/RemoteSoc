@@ -206,15 +206,15 @@ public sealed class RegistryStoreTests
     }
 
     [Fact]
-    public void A_newer_session_replaces_the_pending_one()
+    public void Two_pending_sessions_are_delivered_in_order()
     {
         var (s, _) = Make();
         s.Register(Reg("A", "pw"));
-        s.CreateSession(new CreateSessionRequest("C1", "A", "pw"));
+        var first = s.CreateSession(new CreateSessionRequest("C1", "A", "pw"))!;
         var second = s.CreateSession(new CreateSessionRequest("C2", "A", "pw"))!;
-        var pending = s.TakePendingSession("A")!;
-        Assert.Equal(second.SessionId, pending.SessionId);
-        Assert.Equal("C2", pending.Peer);
+        Assert.Equal(first.SessionId, s.TakePendingSession("A")!.SessionId);
+        Assert.Equal(second.SessionId, s.TakePendingSession("A")!.SessionId);
+        Assert.Null(s.TakePendingSession("A"));
     }
 }
 
