@@ -120,6 +120,7 @@ public sealed class MainForm : ChromeForm
             var menu = SocMenu.Create();
             menu.Items.Add(SocMenu.Item(L.T("Traer las del servidor"), Glyphs.Download, async (_, _) => await FetchPasswordsAsync()));
             menu.Items.Add(SocMenu.Item(L.T("Importar un archivo…"), SocMenu.GlyphOpen, async (_, _) => await ImportFileAsync()));
+            menu.Items.Add(SocMenu.Item(L.T("Copiar el código de este dispositivo"), SocMenu.GlyphCopy, (_, _) => CopyImportCode()));
             menu.Show(keysBtn, new Point(0, keysBtn.Height));
         };
         actions.Controls.AddRange([_connectBtn, _rdpBtn, _tunnelBtn, _moveBtn, keysBtn]);
@@ -606,19 +607,43 @@ public sealed class MainForm : ChromeForm
         }
     }
 
+    /// <summary>El código con el que la web del servidor cifra un archivo que solo se abre aquí.</summary>
+    internal void CopyImportCode()
+    {
+        try { UiHooks.WriteClipboard(_cfg.ImportCode()); }
+        catch (System.Runtime.InteropServices.ExternalException ex) { FileLog.Warn("El portapapeles está ocupado", ex); UiHooks.Message(L.T("No se ha podido copiar. Inténtalo otra vez."), "RemoteSoc", MessageBoxIcon.Warning); return; }
+        UiHooks.Message(L.T("Código copiado. Pégalo en «Exportar» en la web del servidor: el archivo que descargue solo se podrá abrir en este dispositivo. No es secreto."), "RemoteSoc", MessageBoxIcon.Information);
+    }
+
     internal async Task ImportFileAsync()
     {
         if (UiHooks.PickFiles(this, L.T("Importar las contraseñas exportadas en la web del servidor")) is not [var path, ..]) return;
-        if (InputBox.Show(L.T("Importar contraseñas"), L.T("Frase con la que se cifró el archivo")) is not { } phrase) return;
+        bool forMe = false;
         try
         {
             if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new System.Security.Cryptography.CryptographicException("Demasiado grande");
             var text = await File.ReadAllTextAsync(path, _cts.Token);
-            var export = await Task.Run(() => ConfigExport.Open(text, phrase));
+            ConfigExport export;
+            if (forMe = ConfigSeal.IsSealed(text))
+            {
+                export = ConfigExport.OpenSealed(text, _cfg.ImportKey);
+                if (export.NeedsConfirmation(_cfg.ServerCertSha256) && !SocDialog.Confirm(L.T("Importar contraseñas"),
+                        L.T("Este archivo lo firma un servidor que este dispositivo no conoce. Impórtalo solo si su huella es la que enseña la web de tu servidor al exportar:") + "\n\n" + export.SignedBy,
+                        L.T("Importar"), Glyphs.Download)) return;
+            }
+            else
+            {
+                if (InputBox.Show(L.T("Importar contraseñas"), L.T("Frase con la que se cifró el archivo")) is not { } phrase) return;
+                export = await Task.Run(() => ConfigExport.Open(text, phrase));
+            }
             Imported(_cfg.Import(export));
             if (export.HasServer()) Restart(() => { _reallyExit = true; Close(); });
         }
-        catch (System.Security.Cryptography.CryptographicException) { UiHooks.Message(L.T("La frase no es la de ese archivo, o no es un archivo exportado por RemoteSoc."), "RemoteSoc", MessageBoxIcon.Warning); }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            UiHooks.Message(forMe ? L.T("Ese archivo se exportó para otro dispositivo o está dañado. Copia el código de este y vuelve a exportarlo.")
+                : L.T("La frase no es la de ese archivo, o no es un archivo exportado por RemoteSoc."), "RemoteSoc", MessageBoxIcon.Warning);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { FileLog.Warn("No se puede leer el archivo", ex); UiHooks.Message(L.T("No se puede leer ese archivo."), "RemoteSoc", MessageBoxIcon.Warning); }
     }
 

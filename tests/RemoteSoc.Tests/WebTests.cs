@@ -188,6 +188,56 @@ public sealed class WebTests
     }
 
     [Fact]
+    public async Task Exportar_para_un_cliente_solo_lo_abre_ese_cliente()
+    {
+        await using var f = Server();
+        var http = await SignedIn(f);
+        Add(f, "A", "clave-de-a");
+        string mine = ConfigSeal.NewPrivateKey(), other = ConfigSeal.NewPrivateKey();
+        foreach (var bad in new[] { "socpub1:", "socpub1:AAAA", "socpub1:no-es-base64", "otra cosa", mine })
+            Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync("/web/export", new { publicKey = bad })).StatusCode);
+
+        var answer = await http.PostAsJsonAsync("/web/export", new { publicKey = ConfigSeal.PublicCode(mine).Insert(40, "\r\n "), includeServer = true });
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        var file = await answer.Content.ReadAsStringAsync();
+        foreach (var secret in new[] { "clave-de-a", "clave-acceso", ServerHost.Pass }) Assert.DoesNotContain(secret, file);
+        Assert.True(ConfigSeal.IsSealed(file));
+
+        var export = ConfigExport.OpenSealed(file, mine);
+        Assert.Equal((Origin, "clave-acceso", ServerHost.Pass, "clave-de-a"), (export.Server, export.AccessKey, export.ApiPassword, export.DevicePasswords["A"]));
+        using var devices = JsonDocument.Parse(await http.GetStringAsync("/web/devices"));
+        Assert.Equal(devices.RootElement.GetProperty("fingerprint").GetString(), export.SignedBy);   // la que enseña la web
+        Assert.True(export.NeedsConfirmation(""));
+        Assert.False(export.NeedsConfirmation(export.SignedBy.ToUpperInvariant()));
+
+        Assert.ThrowsAny<CryptographicException>(() => ConfigExport.OpenSealed(file, other));
+        Assert.ThrowsAny<CryptographicException>(() => ConfigExport.OpenSealed(file, ""));
+        Assert.ThrowsAny<CryptographicException>(() => ConfigExport.OpenSealed("socconf2\n{}\nAA\nAA\n", mine));
+        for (int line = 1; line < 4; line++)   // tocar la cabecera, el contenido o la firma lo invalida
+        {
+            var lines = file.Split('\n');
+            var chars = lines[line].ToCharArray();
+            chars[30] = chars[30] == 'A' ? 'B' : 'A';
+            lines[line] = new string(chars);
+            Assert.ThrowsAny<CryptographicException>(() => ConfigExport.OpenSealed(string.Join('\n', lines), mine));
+        }
+    }
+
+    [Fact]
+    public void Un_fichero_que_firma_otro_no_puede_hacerse_pasar_por_el_servidor()
+    {
+        using var dir = new TempDir();
+        using var impostor = SelfSignedCert.LoadOrCreate(dir.File("otro.pfx"), "otro");
+        var mine = ConfigSeal.NewPrivateKey();
+        var code = ConfigSeal.PublicCode(mine);
+        var known = new string('a', 64);
+        var fake = new ConfigExport { Server = "https://malo", ServerCertSha256 = known }.EncryptFor(code, impostor);
+        Assert.ThrowsAny<CryptographicException>(() => ConfigExport.OpenSealed(fake, mine));
+        var passwords = new ConfigExport { DevicePasswords = { ["A"] = "x" } }.EncryptFor(code, impostor);
+        Assert.True(ConfigExport.OpenSealed(passwords, mine).NeedsConfirmation(known));   // se puede abrir, pero preguntando
+    }
+
+    [Fact]
     public async Task Un_gestor_trae_las_contrasenas_y_un_remoto_no()
     {
         await using var f = Server();

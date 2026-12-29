@@ -12,7 +12,7 @@ const words = {
 };
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = words[e.dataset.t];
 const names = {
-  refresh: T('Actualizar la lista', 'Refresh the list'), export: T('Exportar las contraseñas', 'Export the passwords'), logout: T('Salir', 'Sign out'),
+  refresh: T('Actualizar la lista', 'Refresh the list'), export: T('Exportar contraseñas y datos del servidor', 'Export passwords and server data'), logout: T('Salir', 'Sign out'),
   cad: 'Ctrl+Alt+Supr', win: T('Tecla Windows', 'Windows key'), keys: T('Teclado', 'Keyboard'), full: T('Pantalla completa', 'Full screen'),
   leave: T('Terminar la sesión', 'End the session'), screen: T('Pantalla', 'Screen'), quality: T('Calidad de la imagen', 'Image quality'), typing: T('Teclado', 'Keyboard'),
 };
@@ -58,7 +58,7 @@ $('#logout').addEventListener('click', async () => { try { await call('logout', 
 
 // --- Lista ---
 
-let shown = '';
+let shown = '', fingerprint = '';
 async function load() {
   let data;
   try { const r = await call('devices'); if (!r.ok) return; data = await r.json(); }
@@ -68,7 +68,7 @@ async function load() {
   $('#who').textContent = `${data.user} · v${data.version}`;
   const n = data.devices.length;
   $('#count').textContent = n === 0 ? T('No hay ningún equipo conectado.', 'No computers online.') : n === 1 ? T('1 equipo conectado', '1 computer online') : n + T(' equipos conectados', ' computers online');
-  $('#export').disabled = !data.devices.some(d => d.hasPassword);
+  fingerprint = data.fingerprint;
   const now = JSON.stringify(data.devices);
   if (now === shown) return;   // sin cambios no se rehace: se perdería el foco
   shown = now;
@@ -108,9 +108,9 @@ setInterval(() => { if (!document.hidden && !$('#devices').hidden && $('#remote'
 
 // --- Cuadro de diálogo ---
 
-/** Pregunta y ejecuta accept(valor, marcada): si devuelve un texto, es el error y no se cierra. */
-function ask({ title, text = '', field, value = '', secret = false, check, yes, accept, readOnly = false }) {
-  const d = $('#ask'), form = d.querySelector('form'), input = d.querySelector('.field input'), box = d.querySelector('.check input'), error = d.querySelector('.error');
+/** Pregunta y ejecuta accept(valor, marcada, modo). Con modes se elige antes de qué campo se trata: si devuelve un texto, es el error y no se cierra. */
+function ask({ title, text = '', field, value = '', secret = false, check, checked = false, modes, yes, accept, readOnly = false }) {
+  const d = $('#ask'), form = d.querySelector('form'), input = d.querySelector('.field input'), box = d.querySelector('.check input'), error = d.querySelector('.error'), mode = d.querySelector('.mode select');
   d.querySelector('h2').textContent = title;
   d.querySelector('.text').textContent = text;
   d.querySelector('.field').hidden = field === undefined;
@@ -118,21 +118,31 @@ function ask({ title, text = '', field, value = '', secret = false, check, yes, 
   input.type = secret ? 'password' : 'text'; input.value = value; input.readOnly = readOnly; input.autocomplete = secret ? 'new-password' : 'off';
   d.querySelector('.check').hidden = check === undefined;
   d.querySelector('.check span').textContent = check ?? '';
-  box.checked = false;
+  box.checked = checked;
+  d.querySelector('.mode').hidden = !modes;
+  d.querySelector('.mode span').textContent = T('Cómo se cifra', 'How it is encrypted');
+  mode.replaceChildren(...(modes ?? []).map((m, i) => new Option(m.name, i)));
+  mode.onchange = () => {
+    const m = modes[mode.selectedIndex];
+    d.querySelector('.text').textContent = m.text;
+    d.querySelector('.field span').textContent = m.field;
+    input.type = m.secret ? 'password' : 'text'; input.autocomplete = m.secret ? 'new-password' : 'off'; input.value = ''; error.textContent = '';
+  };
   d.querySelector('.yes').textContent = yes;
   error.textContent = '';
+  if (modes) { d.querySelector('.field').hidden = false; mode.onchange(); }
   form.onsubmit = async e => {
     e.preventDefault();
     const button = form.querySelector('.primary');
     button.disabled = true;
     let message;
-    try { message = await accept(input.value, box.checked); } catch { message = failed(); }
+    try { message = await accept(input.value, box.checked, mode.selectedIndex); } catch { message = failed(); }
     button.disabled = false;
     if (message) error.textContent = message; else d.close();
   };
   d.onclose = () => { input.value = ''; };
   d.showModal();
-  if (field !== undefined) { input.focus(); input.select(); }
+  if (field !== undefined || modes) { input.focus(); input.select(); }
 }
 $('#ask .cancel').addEventListener('click', () => $('#ask').close());
 
@@ -149,21 +159,31 @@ function move(d) {
     accept: async v => { const r = await call(`devices/${encodeURIComponent(d.id)}/group`, { group: v }); if (!r.ok) return T('Ese equipo ya no está conectado.', 'That computer is no longer online.'); load(); } });
 }
 
+const exportModes = [
+  { name: T('Para un solo dispositivo (con su código)', 'For a single device (with its code)'),
+    text: T('Solo ese dispositivo podrá abrir el fichero, y no hay frase que compartir. En él: botón de la llave, «Copiar el código de este dispositivo»; después, el fichero se importa desde el mismo botón.',
+      'Only that device will be able to open the file, and there is no passphrase to share. On it: key button, “Copy the code of this device”; the file is then imported from the same button.'),
+    field: T('Código del dispositivo (empieza por socpub1:)', 'Code of the device (starts with socpub1:)') },
+  { name: T('Con una frase (para varios dispositivos)', 'With a passphrase (for several devices)'),
+    text: T('Lo abrirá cualquiera que tenga el fichero y la frase. Se importa con el botón de la llave de RemoteSoc para Windows o Android.',
+      'Anyone with the file and the passphrase can open it. It is imported with the key button of RemoteSoc for Windows or Android.'),
+    field: T('Frase para cifrarlo (al menos 10 caracteres)', 'Passphrase to encrypt it (at least 10 characters)'), secret: true },
+];
 $('#export').addEventListener('click', () => ask({
-  title: T('Exportar las contraseñas', 'Export the passwords'),
-  text: T('Se descarga un fichero cifrado con las contraseñas de los equipos conectados. En RemoteSoc para Windows o Android se importa con el botón de la llave y esta misma frase.',
-    'An encrypted file with the passwords of the online computers is downloaded. RemoteSoc for Windows or Android imports it with the key button and this same passphrase.'),
-  field: T('Frase para cifrarlo (al menos 10 caracteres)', 'Passphrase to encrypt it (at least 10 characters)'), secret: true,
+  title: names.export, modes: exportModes, checked: true,
   check: T('Incluir también los datos para entrar en el servidor', 'Also include the data to sign in to the server'), yes: T('Exportar', 'Export'),
-  accept: async (passphrase, includeServer) => {
-    if (passphrase.length < 10) return T('La frase tiene que tener al menos 10 caracteres.', 'The passphrase must have at least 10 characters.');
-    const r = await call('export', { passphrase, includeServer });
-    if (!r.ok) return failed();
+  accept: async (value, includeServer, mode) => {
+    if (mode === 1 && value.length < 10) return T('La frase tiene que tener al menos 10 caracteres.', 'The passphrase must have at least 10 characters.');
+    const badCode = T('Eso no es el código de un dispositivo. Cópialo entero, desde «socpub1:».', 'That is not the code of a device. Copy all of it, from “socpub1:”.');
+    if (mode === 0 && !value.trim()) return badCode;
+    const r = await call('export', mode === 0 ? { publicKey: value, includeServer } : { passphrase: value, includeServer });
+    if (!r.ok) return mode === 0 && r.status === 400 ? badCode : failed();
     const a = el('a');
     a.href = URL.createObjectURL(await r.blob());
     a.download = 'remotesoc.socconf';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    if (mode === 0) $('#count').textContent = T('Exportado. Si el dispositivo pregunta por la huella del servidor, es: ', 'Exported. If the device asks about the server fingerprint, it is: ') + fingerprint;
   },
 }));
 

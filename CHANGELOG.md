@@ -5,6 +5,18 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.29.15 — Exportar para un solo dispositivo
+
+### Añadido
+- **Exportación con cifrado asimétrico**: cada cliente tiene su par de claves y enseña solo la pública, su «código» (botón de la
+  llave). La web del servidor cifra para ese código las contraseñas de los equipos y, si se pide, los datos para entrar en el
+  servidor: solo ese cliente puede abrir el fichero, sin ninguna frase que compartir. La frase sigue para varios dispositivos.
+- El fichero va firmado con el certificado del servidor. Si lo firma uno que el cliente no conoce, pregunta antes y enseña la huella.
+- Licencia MIT, y versión, producto y empresa en las propiedades de todos los ejecutables.
+
+### Corregido
+- Dos rotaciones del registro en el mismo milisegundo ya no se pisan.
+
 ## 2026.12.29.14 — Web en el servidor y actualizaciones desde GitHub
 
 ### Añadido

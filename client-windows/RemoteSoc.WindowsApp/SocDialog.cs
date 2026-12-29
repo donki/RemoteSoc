@@ -79,6 +79,25 @@ internal class SocDialog : Form
         }
     }
 
+    /// <summary>Pregunta con dos botones; por defecto, cancelar.</summary>
+    public static bool Confirm(string title, string text, string yes, string glyph)
+    {
+        using var d = new ConfirmDialog(title, text, yes, glyph);
+        return UiHooks.ShowDialog(d) == DialogResult.Yes;
+    }
+
+    private sealed class ConfirmDialog : SocDialog
+    {
+        public ConfirmDialog(string title, string text, string yes, string glyph) : base(title, 420, 260)
+        {
+            Stack(Paragraph(text, 340));
+            var need = TextRenderer.MeasureText(text, Theme.Body, new Size(340, 0), TextFormatFlags.WordBreak).Height;
+            ClientSize = new Size(420, Math.Clamp(need + 150, 200, 460));
+            AddButton(glyph, yes, ButtonKind.Primary, DialogResult.Yes);
+            AddButton(Glyphs.Cancel, L.T("Cancelar"), ButtonKind.Outline, DialogResult.Cancel);
+        }
+    }
+
     /// <summary>«¿Dejas que X controle este equipo?». Sin respuesta en 30 s, se deniega.</summary>
     public static bool AskAllow(string peer, Action<Form> bringToFront, bool tunnel = false)
     {

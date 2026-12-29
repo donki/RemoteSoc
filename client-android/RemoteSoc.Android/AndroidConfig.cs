@@ -19,6 +19,16 @@ internal sealed class AndroidConfig
     /// <summary>La contraseña de conexión de cada equipo ya controlado, por identificador.</summary>
     public Dictionary<string, string> DevicePasswords { get; set; } = [];
 
+    /// <summary>Clave privada de este dispositivo: abre lo que la web del servidor exporta para él.</summary>
+    public string ImportKey { get; set; } = "";
+
+    /// <summary>El código de este dispositivo para la web del servidor. El par de claves se crea la primera vez.</summary>
+    public string ImportCode(Context c)
+    {
+        if (ImportKey.Length == 0) { ImportKey = RemoteSoc.Client.ConfigSeal.NewPrivateKey(); Save(c); }
+        return RemoteSoc.Client.ConfigSeal.PublicCode(ImportKey);
+    }
+
     /// <summary>Aceptar certificados autofirmados cuando no hay huella puesta.</summary>
     public bool AcceptSelfSignedCerts { get; set; } = true;
 
@@ -33,6 +43,7 @@ internal sealed class AndroidConfig
             ApiUser = p.GetString("user", "")!,
             ApiPassword = p.GetString("pass", "")!,
             DevicePasswords = ParsePasswords(p.GetString("passwords", "")),
+            ImportKey = p.GetString("importKey", "")!,
             AcceptSelfSignedCerts = p.GetBoolean("acceptSelfSigned", true),
         };
         cfg.ImportFile(c);
@@ -88,6 +99,7 @@ internal sealed class AndroidConfig
         e.PutString("pass", ApiPassword);
         e.PutString("passwords", JsonSerializer.Serialize(new { DevicePasswords }));
         e.Remove("conn");   // la que valía para todos, de antes de que cada equipo tuviera la suya
+        e.PutString("importKey", ImportKey);
         e.PutBoolean("acceptSelfSigned", AcceptSelfSignedCerts);
         e.Apply();
     }

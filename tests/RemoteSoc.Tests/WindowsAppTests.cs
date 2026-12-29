@@ -307,11 +307,11 @@ public sealed class WindowsAppTests : IDisposable
     [Fact]
     public void Servicio_SuConfiguracionYSusCarpetasSoloLasTocaUnAdministrador()
     {
-        var own = new ClientConfig { Server = "https://a:1", ConnectionPassword = "c", Role = ClientRole.Manager, CloudTokens = "t", CloudProvider = "p", AutoStart = true, AllowTunnels = true };
+        var own = new ClientConfig { Server = "https://a:1", ConnectionPassword = "c", Role = ClientRole.Manager, CloudTokens = "t", CloudProvider = "p", AutoStart = true, AllowTunnels = true, ImportKey = "k" };
         var copy = own.ForService();
         Assert.Equal(("https://a:1", "c", ClientRole.Remote, "", "", false, true),
             (copy.Server, copy.ConnectionPassword, copy.Role, copy.CloudTokens, copy.CloudProvider, copy.AutoStart, copy.AllowTunnels));
-        Assert.Equal("t", own.CloudTokens);
+        Assert.Equal(("t", "k", ""), (own.CloudTokens, own.ImportKey, copy.ImportKey));
 
         var acl = AgentServiceSetup.Private();
         Assert.True(acl.AreAccessRulesProtected);
@@ -546,6 +546,51 @@ public sealed class WindowsAppTests : IDisposable
             Named("Use").PerformClick();
             Assert.Equal("mstsc.exe", _started.Single().FileName);
         });
+    }
+
+    [Fact]
+    public void Gestor_ImportaLoExportadoParaEl_YPreguntaSiNoConoceAlServidor()
+    {
+        using var dir = new TempDir();
+        using var cert = RemoteSoc.Protocol.SelfSignedCert.LoadOrCreate(dir.File("s.pfx"), "s");
+        var finger = RemoteSoc.Protocol.SelfSignedCert.Fingerprint(cert);
+        UiHooks.CreateHttp = _ => new HttpClient(new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError))) { BaseAddress = new Uri("http://remotesoc.test") };
+        var (pick, write) = (UiHooks.PickFiles, UiHooks.WriteClipboard);
+        var code = "";
+        UiHooks.WriteClipboard = t => code = t;
+        UiHooks.PickFiles = (_, _) => [dir.File("e.socconf")];
+        try
+        {
+            Sta.Run(() =>
+            {
+                var cfg = Config();
+                using var f = new MainForm(cfg) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), ShowInTaskbar = false };
+                f.Show();
+                void Import() { var t = f.ImportFileAsync(); Sta.WaitFor(() => t.IsCompleted); t.GetAwaiter().GetResult(); }
+                f.CopyImportCode();
+                Assert.Equal(cfg.ImportCode(), code);   // el mismo par de claves siempre
+
+                File.WriteAllText(dir.File("e.socconf"), new RemoteSoc.Client.ConfigExport { DevicePasswords = { ["PC-9"] = "nueve" } }.EncryptFor(code, cert));
+                Answer(null, "Cancelar");
+                Import();
+                Assert.Empty(cfg.DevicePasswords);
+                Answer(null, "Importar");
+                Import();
+                Assert.Equal("nueve", cfg.DevicePasswords["PC-9"]);
+
+                cfg.DevicePasswords.Clear();
+                cfg.ServerCertSha256 = finger;   // servidor conocido: sin preguntar
+                Import();
+                Assert.Equal("nueve", cfg.DevicePasswords["PC-9"]);
+                Assert.Empty(_dialogs);
+
+                cfg.ImportKey = RemoteSoc.Client.ConfigSeal.NewPrivateKey();   // era para otro
+                Import();
+                Assert.StartsWith("Ese archivo se exportó para otro dispositivo", _messages[^1].Text, StringComparison.Ordinal);
+                Sta.Field<NotifyIcon>(f, "_tray").ContextMenuStrip!.Items[^1].PerformClick();
+            });
+        }
+        finally { (UiHooks.PickFiles, UiHooks.WriteClipboard) = (pick, write); }
     }
 
     [Fact]

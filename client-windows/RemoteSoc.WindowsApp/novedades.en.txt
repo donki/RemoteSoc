@@ -1,3 +1,5 @@
+# 2026.12.29.15
+The server web page exports the passwords and sign-in data encrypted for a single device, with no passphrase to share. Copy the code of yours with the key button.
 # 2026.12.29.14
 Management web page on your server: see the computers online, look up and export their passwords, and control them from the browser.
 Get the passwords of the computers from the server, or import them from a file, with the key button.

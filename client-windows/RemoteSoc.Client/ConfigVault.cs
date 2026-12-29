@@ -55,7 +55,7 @@ public static class ConfigVault
 
 /// <summary>
 /// Lo que exporta la web del servidor y se importa en los clientes: las contraseñas de los equipos y, si se
-/// pide, los datos para llegar al servidor. Siempre cifrado con una frase (<see cref="ConfigVault"/>).
+/// pide, los datos para llegar al servidor. Siempre cifrado: para un cliente (<see cref="ConfigSeal"/>) o con una frase (<see cref="ConfigVault"/>).
 /// </summary>
 public sealed class ConfigExport
 {
@@ -68,6 +68,32 @@ public sealed class ConfigExport
 
     /// <summary>¿Trae también los datos del servidor?</summary>
     public bool HasServer() => Server.Length > 0;
+
+    /// <summary>Huella del servidor que lo firmó; vacía si iba cifrado con una frase. No viaja en el fichero.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string SignedBy { get; private set; } = "";
+
+    /// <summary>¿Hay que preguntar antes de importarlo? Sí, si lo firma un servidor distinto del que ya se conoce.</summary>
+    public bool NeedsConfirmation(string knownFingerprint) =>
+        SignedBy.Length > 0 && !string.Equals(SignedBy, knownFingerprint.Replace(":", "").Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Cifrado para el cliente de ese código y firmado con el certificado del servidor.</summary>
+    /// <exception cref="CryptographicException">El código no es el de un cliente.</exception>
+    public string EncryptFor(string publicCode, System.Security.Cryptography.X509Certificates.X509Certificate2 signer) =>
+        ConfigSeal.Encrypt(JsonSerializer.Serialize(this), publicCode, signer);
+
+    /// <exception cref="CryptographicException">Es para otro cliente, está dañado o no lo firmó el servidor del que habla.</exception>
+    public static ConfigExport OpenSealed(string stored, string privateKey)
+    {
+        var (text, signedBy) = ConfigSeal.Decrypt(stored, privateKey);
+        try
+        {
+            var export = JsonSerializer.Deserialize<ConfigExport>(text) ?? throw new CryptographicException();
+            if (export.HasServer() && export.ServerCertSha256 != signedBy) throw new CryptographicException("El fichero no lo firmó el servidor del que habla.");
+            export.SignedBy = signedBy;
+            return export;
+        }
+        catch (JsonException ex) { throw new CryptographicException("El fichero no es una configuración de RemoteSoc.", ex); }
+    }
 
     public string Encrypt(string passphrase) => ConfigVault.Encrypt(JsonSerializer.Serialize(this), passphrase);
 

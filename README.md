@@ -29,8 +29,13 @@ archivos ni túneles). El navegador avisará de que el certificado es autofirmad
 
 - Solo contesta a la red local y a la VPN. Para abrirla a Internet, `"Web": { "Internet": true }` en
   `remotesoc-server-config.json`; para apagarla, `"Enabled": false`.
-- Lo exportado sale cifrado (Argon2id y AES-256-GCM) con una frase de al menos 10 caracteres. Se importa con el botón de la
-  llave del gestor o de Android, que también traen las contraseñas directamente del servidor.
+- Se pueden exportar las contraseñas de los equipos y los datos para entrar en el servidor. Lo exportado sale cifrado de una de
+  estas dos formas, y se importa con el botón de la llave del gestor o de Android (que también traen las contraseñas
+  directamente del servidor):
+  - **Para un solo dispositivo** (ECDH P-256 y AES-256-GCM): en él, botón de la llave, «Copiar el código de este dispositivo», y se
+    pega en la web. El código es una clave pública, no hace falta ocultarlo; la privada no sale del dispositivo. El fichero va
+    firmado con el certificado del servidor.
+  - **Con una frase** de al menos 10 caracteres (Argon2id y AES-256-GCM), para varios dispositivos.
 
 ## Controlar un equipo sin sesión iniciada
 

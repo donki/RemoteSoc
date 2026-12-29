@@ -3,6 +3,7 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using RemoteSoc.Client;
 using RemoteSoc.Protocol;
@@ -23,9 +24,9 @@ internal static class WebConsole
     private const int MaxBrowserMessage = 1024 * 1024;
 
     private sealed record Device(string Id, string Alias, string Group, string Kind, string Address, bool HasPassword);
-    private sealed record DeviceList(string Version, string User, IEnumerable<Device> Devices);
+    private sealed record DeviceList(string Version, string User, string Fingerprint, IEnumerable<Device> Devices);
     private sealed record GroupRequest(string? Group);
-    private sealed record ExportRequest(string? Passphrase, bool IncludeServer);
+    private sealed record ExportRequest(string? Passphrase, string? PublicKey, bool IncludeServer);
 
     public static void Map(WebApplication app)
     {
@@ -75,10 +76,10 @@ internal static class WebConsole
             return Results.NoContent();
         });
 
-        signedIn.MapGet("/devices", (RegistryStore store) =>
+        signedIn.MapGet("/devices", (RegistryStore store, X509Certificate2 certificate) =>
         {
             var known = store.Passwords();
-            return Results.Ok(new DeviceList(AppVersion.Current, config["Api:User"] ?? "", store.ListOnline()
+            return Results.Ok(new DeviceList(AppVersion.Current, config["Api:User"] ?? "", SelfSignedCert.Fingerprint(certificate), store.ListOnline()
                 .Select(d => new Device(d.DeviceId, d.Alias, d.Group, d.Kind, d.Address, known.ContainsKey(d.DeviceId)))));
         });
 
@@ -95,13 +96,18 @@ internal static class WebConsole
 
         signedIn.MapPost("/export", (ExportRequest req, HttpContext ctx, RegistryStore store, X509Certificate2 certificate) =>
         {
-            if ((req.Passphrase ?? "").Length < MinPassphrase) return Results.BadRequest();
+            // Con el código de un cliente solo lo abre ese cliente; si no, con una frase.
+            bool forClient = !string.IsNullOrWhiteSpace(req.PublicKey);
+            if (!forClient && (req.Passphrase ?? "").Length < MinPassphrase) return Results.BadRequest();
             var export = new ConfigExport { DevicePasswords = store.Passwords() };
             if (req.IncludeServer)
                 (export.Server, export.AccessKey, export.ServerCertSha256, export.ApiUser, export.ApiPassword) =
                     ($"https://{ctx.Request.Host}", config["Server:AccessKey"] ?? "", SelfSignedCert.Fingerprint(certificate), config["Api:User"] ?? "", config["Api:Password"] ?? "");
+            string file;
+            try { file = forClient ? export.EncryptFor(req.PublicKey!, certificate) : export.Encrypt(req.Passphrase!); }
+            catch (CryptographicException) { return Results.BadRequest(); }   // no es el código de un cliente
             log.LogWarning("Web: exportadas las contraseñas de {Count} equipos (con los datos del servidor: {Server}) desde {Ip}", export.DevicePasswords.Count, req.IncludeServer, Address(ctx));
-            return Results.File(System.Text.Encoding.UTF8.GetBytes(export.Encrypt(req.Passphrase!)), "application/octet-stream", "remotesoc.socconf");
+            return Results.File(System.Text.Encoding.UTF8.GetBytes(file), "application/octet-stream", "remotesoc.socconf");
         });
 
         // Con HTTP/2 el navegador abre el WebSocket con CONNECT; con HTTP/1.1, con GET.

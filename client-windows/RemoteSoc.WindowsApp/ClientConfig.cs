@@ -32,6 +32,9 @@ public sealed class ClientConfig
     /// <summary>La que hay que saber para controlar ESTE equipo. Cada equipo tiene la suya: si falta, se inventa una.</summary>
     public string ConnectionPassword { get; set; } = "";
 
+    /// <summary>Clave privada de este cliente: abre lo que la web del servidor exporta para él (<see cref="Client.ConfigSeal"/>).</summary>
+    public string ImportKey { get; set; } = "";
+
     /// <summary>Las de los equipos que ya se han controlado desde aquí, por identificador.</summary>
     public Dictionary<string, string> DevicePasswords { get; set; } = [];
 
@@ -119,6 +122,7 @@ public sealed class ClientConfig
         cfg.ConnectionPassword = SecretText.Open(cfg.ConnectionPassword);
         cfg.AccessKey = SecretText.Open(cfg.AccessKey);
         cfg.CloudTokens = SecretText.Open(cfg.CloudTokens);
+        cfg.ImportKey = SecretText.Open(cfg.ImportKey);
         cfg.DevicePasswords = cfg.DevicePasswords.Select(p => (p.Key, Value: SecretText.Open(p.Value))).Where(p => p.Value.Length > 0).ToDictionary(p => p.Key, p => p.Value);
 
         // Overrides por entorno (útil para lanzar varias instancias de demo en una máquina).
@@ -164,11 +168,18 @@ public sealed class ClientConfig
         return others.Count;
     }
 
+    /// <summary>El código de este cliente para la web del servidor. El par de claves se crea la primera vez.</summary>
+    internal string ImportCode()
+    {
+        if (ImportKey.Length == 0) { ImportKey = Client.ConfigSeal.NewPrivateKey(); Save(); }
+        return Client.ConfigSeal.PublicCode(ImportKey);
+    }
+
     /// <summary>Lo que necesita el servicio de Windows, y nada más (ni la nube ni los túneles del gestor). Claves en claro.</summary>
     internal ClientConfig ForService()
     {
         var copy = (ClientConfig)MemberwiseClone();
-        (copy.Role, copy.AutoStart, copy.CloudProvider, copy.CloudTokens, copy.Tunnels, copy.DevicePasswords) = (ClientRole.Remote, false, "", "", [], []);
+        (copy.Role, copy.AutoStart, copy.CloudProvider, copy.CloudTokens, copy.Tunnels, copy.DevicePasswords, copy.ImportKey) = (ClientRole.Remote, false, "", "", [], [], "");
         return copy;
     }
 
@@ -182,6 +193,7 @@ public sealed class ClientConfig
             stored.ConnectionPassword = SecretText.Seal(ConnectionPassword);
             stored.AccessKey = SecretText.Seal(AccessKey);
             stored.CloudTokens = SecretText.Seal(CloudTokens);
+            stored.ImportKey = SecretText.Seal(ImportKey);
             stored.DevicePasswords = DevicePasswords.ToDictionary(p => p.Key, p => SecretText.Seal(p.Value));
             File.WriteAllText(Path.Combine(AppDir, FileName), JsonSerializer.Serialize(stored, new JsonSerializerOptions { WriteIndented = true }));
         }

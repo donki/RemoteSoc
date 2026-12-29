@@ -259,7 +259,18 @@ public class MainActivity : Activity
         var dialog = new SocDialog(this, S.T("Contraseñas de los equipos", "Passwords of the computers"));
         dialog.AddAction(Resource.Drawable.ic_download, S.T("Traer las del servidor", "Get them from the server"), () => _ = FetchPasswordsAsync());
         dialog.AddAction(Resource.Drawable.ic_paste, S.T("Importar un archivo", "Import a file"), PickFile);
+        dialog.AddAction(Resource.Drawable.ic_key, S.T("Copiar el código de este dispositivo", "Copy the code of this device"), CopyImportCode);
         dialog.Show(S.T("Cerrar", "Close"), () => true, cancel: false);
+    }
+
+    /// <summary>El código con el que la web del servidor cifra un archivo que solo se abre aquí. Se copia y se ofrece compartirlo.</summary>
+    private void CopyImportCode()
+    {
+        var code = _cfg.ImportCode(this);
+        ((global::Android.Content.ClipboardManager)GetSystemService(ClipboardService)!).PrimaryClip = global::Android.Content.ClipData.NewPlainText("RemoteSoc", code);
+        Toast.MakeText(this, S.T("Código copiado: pégalo en «Exportar» en la web del servidor", "Code copied: paste it in “Export” on the server web page"), ToastLength.Long)?.Show();
+        var send = new global::Android.Content.Intent(global::Android.Content.Intent.ActionSend).SetType("text/plain")!.PutExtra(global::Android.Content.Intent.ExtraText, code);
+        StartActivity(global::Android.Content.Intent.CreateChooser(send, S.T("Enviar el código", "Send the code")));
     }
 
     private async Task FetchPasswordsAsync()
@@ -311,9 +322,31 @@ public class MainActivity : Activity
             Toast.MakeText(this, S.T("No se puede leer ese archivo.", "That file cannot be read."), ToastLength.Long)?.Show();
             return;
         }
+        if (ConfigSeal.IsSealed(text)) { OpenSealed(text); return; }
         var dialog = new SocDialog(this, S.T("Importar contraseñas", "Import passwords"));
         var phrase = AddField(dialog.Body, S.T("Frase con la que se cifró el archivo", "Passphrase the file was encrypted with"), "", secret: true);
         dialog.Show(S.T("Importar", "Import"), () => { _ = OpenExportAsync(dialog, phrase, text); return false; });
+    }
+
+    // Cifrado para este dispositivo: no hay frase que pedir.
+    private void OpenSealed(string text)
+    {
+        ConfigExport export;
+        try { export = ConfigExport.OpenSealed(text, _cfg.ImportKey); }
+        catch (System.Security.Cryptography.CryptographicException ex)
+        {
+            global::Android.Util.Log.Warn("RemoteSoc", $"No se abre el archivo: {ex}");
+            var failed = new SocDialog(this, S.T("Importar contraseñas", "Import passwords"));
+            failed.Body.AddView(Label(S.T("Ese archivo se exportó para otro dispositivo o está dañado. Copia el código de este y vuelve a exportarlo.",
+                "That file was exported for another device or is damaged. Copy the code of this one and export it again."), 15));
+            failed.Show(S.T("Cerrar", "Close"), () => true, cancel: false);
+            return;
+        }
+        if (!export.NeedsConfirmation(_cfg.ServerCertSha256)) { Import(export); return; }
+        var ask = new SocDialog(this, S.T("Importar contraseñas", "Import passwords"));
+        ask.Body.AddView(Label(S.T("Este archivo lo firma un servidor que este dispositivo no conoce. Impórtalo solo si su huella es la que enseña la web de tu servidor al exportar:",
+            "This file is signed by a server this device does not know. Import it only if its fingerprint is the one your server web page shows when exporting:") + "\n\n" + export.SignedBy, 15));
+        ask.Show(S.T("Importar", "Import"), () => { Import(export); return true; });
     }
 
     private async Task OpenExportAsync(SocDialog dialog, EditText phrase, string text)
