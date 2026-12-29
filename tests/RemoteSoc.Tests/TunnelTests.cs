@@ -95,6 +95,33 @@ public sealed class TunnelTests
         await WaitAsync(() => link.Active == 0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]     // cierra de golpe, sin leer lo que se le mandó
+    public async Task Quien_lee_despacio_recibe_todo_aunque_el_otro_lado_ya_haya_cerrado(bool abrupt)
+    {
+        var data = RandomNumberGenerator.GetBytes(900_000);
+        using var quick = new Peer(async s =>
+        {
+            if (!abrupt) await s.ReadExactlyAsync(new byte[4]);
+            await s.WriteAsync(data);
+        });
+        await using var link = await LinkAsync();
+        using var manager = new TunnelManager((_, _) => Task.FromResult(link));
+        var f = manager.Add(new TunnelRule("X", "127.0.0.1", quick.Port, 0));
+        using var c = await OpenAsync(f.LocalPort);
+        c.ReceiveBufferSize = 8192;
+        var stream = c.GetStream();
+        if (!abrupt) { await stream.WriteAsync("hola"u8.ToArray()); c.Client.Shutdown(SocketShutdown.Send); }
+        await Task.Delay(500);      // para entonces el otro lado ha acabado del todo
+        if (abrupt) await stream.WriteAsync("tarde"u8.ToArray());
+        await Task.Delay(300);
+        var back = new MemoryStream();
+        await stream.CopyToAsync(back).WaitAsync(Limit);
+        Assert.Equal(data.Length, back.Length);
+        Assert.Equal(SHA256.HashData(data), SHA256.HashData(back.ToArray()));
+    }
+
     [Fact]
     public async Task Una_conexion_que_no_lee_no_frena_a_las_demas_ni_llena_la_memoria()
     {

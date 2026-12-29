@@ -11,8 +11,6 @@ namespace RemoteSoc.WindowsApp;
 /// </summary>
 public sealed class MainForm : ChromeForm
 {
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
-
     private readonly ClientConfig _cfg;
     private readonly CancellationTokenSource _cts = new();
     private readonly Label _statusPill;
@@ -25,6 +23,8 @@ public sealed class MainForm : ChromeForm
     private List<DeviceInfo> _devices = [];
     private bool _loggedIn;
     private ClipboardBridge? _clip;
+    private readonly TunnelManager _tunnels;
+    private readonly Dictionary<string, string> _tunnelPasswords = [];   // solo en memoria
 
     private static readonly string NoGroup = L.T("Sin grupo");
     // Filas visibles en la lista: cabeceras de grupo intercaladas con dispositivos.
@@ -34,12 +34,13 @@ public sealed class MainForm : ChromeForm
     private List<Row> _rows = [];
     private string? _selectedDeviceId; // se conserva la selección entre refrescos
     private ContextMenuStrip _deviceMenu = null!;
+    private ToolStripItem _controlItem = null!, _rdpItem = null!;
 
     private sealed record ActiveSession(SessionHost Host, string Peer);
     private readonly List<ActiveSession> _hosts = [];
     private Label _sessionLabel = null!;
     private SocButton _sendFileBtn = null!;
-    private SocButton _connectBtn = null!, _rdpBtn = null!, _moveBtn = null!;
+    private SocButton _connectBtn = null!, _rdpBtn = null!, _moveBtn = null!, _tunnelBtn = null!;
     private readonly Label _empty = new();
 
     private NotifyIcon _tray = null!;
@@ -52,6 +53,8 @@ public sealed class MainForm : ChromeForm
     public MainForm(ClientConfig cfg)
     {
         _cfg = cfg;
+        _tunnels = new TunnelManager(ConnectTunnelAsync);
+        _tunnels.Failed += (f, _) => ShowHint(L.T("Túnel: no se ha podido llegar a {0}:{1}.", f.Rule.Host, f.Rule.Port));
         SetTitle(L.T("RemoteSoc gestor: {0}", _cfg.Alias), "RemoteSoc");
         ClientSize = new Size(460, 640);
         MinimumSize = new Size(420, 480);
@@ -64,7 +67,7 @@ public sealed class MainForm : ChromeForm
         BuildContent();
         BuildTray();
 
-        _list.DoubleClick += async (_, _) => await ConnectSelectedAsync();
+        _list.DoubleClick += async (_, _) => { if (SelectedDevice()?.Kind == ClientKind.Gateway) OpenTunnels(); else await ConnectSelectedAsync(); };
         _timer.Tick += async (_, _) => await TickAsync();
         Load += async (_, _) => await StartAsync();
         // Arranca minimizado al área de notificaciones.
@@ -109,7 +112,9 @@ public sealed class MainForm : ChromeForm
         _moveBtn = new SocButton(SocMenu.GlyphMove, kind: ButtonKind.Outline, tip: L.T("Mover a grupo…")) { Name = "Move", Margin = new Padding(8, 0, 0, 0) };
         _moveBtn.Click += async (_, _) => await MoveSelectedToGroupAsync();
         _connectBtn.Margin = Padding.Empty;
-        actions.Controls.AddRange([_connectBtn, _rdpBtn, _moveBtn]);
+        _tunnelBtn = new SocButton(SocMenu.GlyphTunnel, kind: ButtonKind.Outline, tip: L.T("Túneles…")) { Name = "Tunnels", Margin = new Padding(8, 0, 0, 0) };
+        _tunnelBtn.Click += (_, _) => OpenTunnels();
+        actions.Controls.AddRange([_connectBtn, _rdpBtn, _tunnelBtn, _moveBtn]);
 
         // Este equipo: quién lo controla, enviarle un archivo y pedir confirmación.
         var mine = new Card { Dock = DockStyle.Bottom, Height = 92, Padding = new Padding(14, 8, 10, 8) };
@@ -143,8 +148,10 @@ public sealed class MainForm : ChromeForm
 
     private void UpdateActions()
     {
-        bool any = SelectedDevice() is not null;
-        _connectBtn.Enabled = _rdpBtn.Enabled = _moveBtn.Enabled = any;
+        var d = SelectedDevice();
+        _tunnelBtn.Enabled = _moveBtn.Enabled = d is not null;
+        // El propio servidor solo presta su red: no hay pantalla que controlar.
+        _connectBtn.Enabled = _rdpBtn.Enabled = _controlItem.Enabled = _rdpItem.Enabled = d is not null && d.Kind != ClientKind.Gateway;
     }
 
     private void MeasureRowItem(object? sender, MeasureItemEventArgs e) =>
@@ -170,10 +177,10 @@ public sealed class MainForm : ChromeForm
         var back = (e.State & DrawItemState.Selected) != 0 ? Colors.SelectionSurface : Colors.CardBackground;
         if (back != Colors.CardBackground)
             Theme.FillRound(g, new RectangleF(r.Left + 2, r.Top + 2, r.Width - 4, r.Height - 4), U(8), back);
-        TextRenderer.DrawText(g, d.Kind == ClientKind.Manager ? Glyphs.Remote : Glyphs.Computer, Theme.Icons,
+        TextRenderer.DrawText(g, d.Kind switch { ClientKind.Manager => Glyphs.Remote, ClientKind.Gateway => SocMenu.GlyphTunnel, _ => Glyphs.Computer }, Theme.Icons,
             new Rectangle(r.Left + U(14), r.Top, U(20), r.Height), Colors.PrimaryText, back, flags);
         int left = r.Left + U(46), right = r.Right - U(30);
-        TextRenderer.DrawText(g, d.Kind == ClientKind.Manager ? L.T("{0} (gestor)", d.Alias) : d.Alias, Theme.Strong,
+        TextRenderer.DrawText(g, d.Kind switch { ClientKind.Manager => L.T("{0} (gestor)", d.Alias), ClientKind.Gateway => L.T("{0} (red del servidor)", d.Alias), _ => d.Alias }, Theme.Strong,
             Rectangle.FromLTRB(left, r.Top + U(8), right, r.Top + U(29)), Colors.TextPrimary, back, flags);
         TextRenderer.DrawText(g, d.Address.Length > 0 ? $"{d.DeviceId}  ·  {d.Address}" : d.DeviceId, Theme.Hint,
             Rectangle.FromLTRB(left, r.Top + U(29), right, r.Top + U(48)), Colors.TextSecondary, back, flags);
@@ -202,8 +209,10 @@ public sealed class MainForm : ChromeForm
     {
         // Menú con el aspecto común de las apps sOC (General 6.14).
         _deviceMenu = SocMenu.Create();
-        _deviceMenu.Items.Add(SocMenu.Item(L.T("Controlar"), SocMenu.GlyphConnect, async (_, _) => await ConnectSelectedAsync()));
-        _deviceMenu.Items.Add(SocMenu.Item(L.T("Escritorio remoto (RDP)"), SocMenu.GlyphRdp, (_, _) => ConnectRdpSelected()));
+        _controlItem = SocMenu.Item(L.T("Controlar"), SocMenu.GlyphConnect, async (_, _) => await ConnectSelectedAsync());
+        _rdpItem = SocMenu.Item(L.T("Escritorio remoto (RDP)"), SocMenu.GlyphRdp, (_, _) => ConnectRdpSelected());
+        _deviceMenu.Items.AddRange([_controlItem, _rdpItem]);
+        _deviceMenu.Items.Add(SocMenu.Item(L.T("Túneles…"), SocMenu.GlyphTunnel, (_, _) => OpenTunnels()));
         _deviceMenu.Items.Add(SocMenu.Separator());
         _deviceMenu.Items.Add(SocMenu.Item(L.T("Mover a grupo…"), SocMenu.GlyphMove, async (_, _) => await MoveSelectedToGroupAsync()));
     }
@@ -359,6 +368,7 @@ public sealed class MainForm : ChromeForm
 
     private async Task OnSessionAcceptedAsync(RelayConnection relay, SessionTicket ticket)
     {
+        if (ticket.Mode == SessionMode.Tunnel) { await ServeTunnelAsync(_cfg, relay, ticket, UpdateSessionsUi, _cts.Token); return; }
         if (_confirmAccess)
         {
             bool allow = (bool)Invoke(new Func<bool>(() => AskAllow(ticket.Peer)))!;
@@ -385,8 +395,8 @@ public sealed class MainForm : ChromeForm
             lock (_hosts) peers = _hosts.Select(s => string.IsNullOrWhiteSpace(s.Peer) ? L.T("Un equipo remoto") : s.Peer).ToList();
             if (peers.Count == 0)
             {
-                _sessionLabel.Text = L.T("Nadie está controlando este equipo");
-                _sessionLabel.ForeColor = Colors.TextSecondary;
+                _sessionLabel.Text = TunnelText() ?? L.T("Nadie está controlando este equipo");
+                _sessionLabel.ForeColor = TunnelText() is null ? Colors.TextSecondary : Theme.Success;
                 _sendFileBtn.Enabled = false;
             }
             else
@@ -533,6 +543,7 @@ public sealed class MainForm : ChromeForm
             return;
         }
         _cts.Cancel();
+        _tunnels.Dispose();
         _clip?.Dispose();
         if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); }
     }
@@ -553,15 +564,46 @@ public sealed class MainForm : ChromeForm
         AutoStart.Apply(value);
     }
 
-    // La petición debe verse SIEMPRE en este equipo (el controlado): al frente aunque la app esté en
-    // la bandeja, y con sonido.
-    private static bool AskAllow(string peer) => SocDialog.AskAllow(peer, f =>
+    // --- Túneles hacia la red de otro equipo ---
+
+    private void OpenTunnels()
     {
-        f.Activate();
-        f.BringToFront();
-        SetForegroundWindow(f.Handle);
-        System.Media.SystemSounds.Exclamation.Play();
-    });
+        if (SelectedDevice() is not { } d) return;
+        using var dialog = new TunnelsDialog(_cfg, d, _tunnels, StartTunnelsAsync);
+        UiHooks.ShowDialog(dialog);
+    }
+
+    /// <summary>Comprueba que se puede abrir la sesión con el equipo; si no, avisa. Pide la contraseña la primera vez.</summary>
+    private async Task<bool> StartTunnelsAsync(DeviceInfo d)
+    {
+        if (!_tunnelPasswords.ContainsKey(d.DeviceId))
+        {
+            if (InputBox.Show(L.T("Conectar con «{0}»", d.Alias), L.T("Contraseña de conexión"), _cfg.ConnectionPassword) is not { } pwd) return false;
+            _tunnelPasswords[d.DeviceId] = pwd;
+        }
+        try { await _tunnels.EnsureAsync(d.DeviceId, _cts.Token); return true; }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return false; }
+        catch (Exception ex)
+        {
+            if (ex is HttpRequestException) _tunnelPasswords.Remove(d.DeviceId);
+            FileLog.Error($"No se pudo abrir la sesión de túneles con '{d.Alias}' ({d.DeviceId})", ex);
+            UiHooks.Message(ex switch
+            {
+                TunnelRefusedException { Supported: true } => L.T("«{0}» no permite túneles. Actívalos en sus Ajustes o acepta la petición allí.", d.Alias),
+                TunnelRefusedException => L.T("«{0}» tiene una versión que no conoce los túneles. Actualízalo.", d.Alias),
+                _ => ConnectError(ex),
+            }, "RemoteSoc", MessageBoxIcon.Warning);
+            return false;
+        }
+    }
+
+    // La llama TunnelManager, también para rehacer una sesión cortada: aquí no se puede preguntar nada.
+    private async Task<TunnelLink> ConnectTunnelAsync(string deviceId, CancellationToken ct)
+    {
+        var ticket = await _api!.CreateSessionAsync(_cfg.DeviceId, deviceId, _tunnelPasswords.GetValueOrDefault(deviceId, ""), ct, SessionMode.Tunnel);
+        var relay = await RelayConnection.OpenAsync(ticket, ct);
+        return await TunnelLink.ConnectAsync(relay.Stream, ticket, _cfg.AcceptSelfSignedCerts, ct);
+    }
 
     private async Task ConnectSelectedAsync()
     {

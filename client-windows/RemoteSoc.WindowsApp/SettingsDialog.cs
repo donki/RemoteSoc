@@ -8,6 +8,7 @@ internal sealed class SettingsDialog : SocDialog
     private readonly ClientConfig _cfg;
     private readonly Field _server, _key, _cert, _user, _password, _connection, _alias, _group;
     private readonly ComboBox _language;
+    private readonly CheckBox _allowTunnels;
 
     private SettingsDialog(ClientConfig cfg) : base(L.T("Ajustes de RemoteSoc"), 500, 560)
     {
@@ -25,9 +26,12 @@ internal sealed class SettingsDialog : SocDialog
         _language.Items.AddRange([L.T("Idioma de Windows"), "Español", "English"]);
         _language.SelectedIndex = cfg.Language switch { "es" => 1, "en" => 2, _ => 0 };
 
+        _allowTunnels = new CheckBox { Text = L.T("Permitir túneles: quien controle este equipo podrá llegar a otros de su red"), Checked = cfg.AllowTunnels,
+            Height = 48, ForeColor = Theme.Current.TextPrimary, BackColor = Color.Transparent };
+
         var fields = new List<Control> { _server, _key, _cert };
         if (cfg.IsManager) fields.AddRange([_user, _password]);
-        fields.AddRange([_connection, _alias, _group, Paragraph(L.T("Idioma"), 400, Theme.Hint, Theme.Current.TextSecondary), _language]);
+        fields.AddRange([_connection, _allowTunnels, _alias, _group, Paragraph(L.T("Idioma"), 400, Theme.Hint, Theme.Current.TextSecondary), _language]);
         Stack([.. fields]);
         AddButton(Glyphs.Save, L.T("Guardar"), ButtonKind.Primary, DialogResult.OK);
         AddButton(Glyphs.Cancel, L.T("Cancelar"), ButtonKind.Outline, DialogResult.Cancel);
@@ -52,6 +56,7 @@ internal sealed class SettingsDialog : SocDialog
         cfg.ApiUser = d._user.Box.Text.Trim();
         cfg.ApiPassword = d._password.Box.Text;
         cfg.ConnectionPassword = d._connection.Box.Text;
+        cfg.AllowTunnels = d._allowTunnels.Checked;
         if (d._alias.Box.Text.Trim() is { Length: > 0 } alias) cfg.Alias = alias;
         cfg.Group = d._group.Box.Text.Trim();
         cfg.Language = d._language.SelectedIndex switch { 1 => "es", 2 => "en", _ => "" };

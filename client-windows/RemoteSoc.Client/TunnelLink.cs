@@ -36,6 +36,9 @@ public sealed class TunnelLink : IAsyncDisposable
         public readonly Channel<byte[]> Incoming = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
         public readonly TaskCompletionSource<bool> Opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly CancellationTokenSource Stop = new();
+        /// <summary>El otro lado ya no quiere más datos (lo que él mandó se sigue entregando).</summary>
+        public readonly CancellationTokenSource StopSending = new();
+        public volatile bool AllReceived;
         public readonly SemaphoreSlim Room = new(0);
         public long SendCredit = Window;
         public long Unread;
@@ -116,16 +119,17 @@ public sealed class TunnelLink : IAsyncDisposable
     {
         int id = Interlocked.Increment(ref _nextId);
         var conduit = _conduits[id] = new Conduit();
+        bool complete = false;
         try
         {
             if (!IsAlive) return false;
             await _channel.SendTunnelOpenAsync(id, host, port, _stop.Token);
             if (!await conduit.Opened.Task.WaitAsync(ConnectTimeout + TimeSpan.FromSeconds(5), ct)) return false;
-            await PumpAsync(id, conduit, local, ct);
+            complete = await PumpAsync(id, conduit, local, ct);
             return true;
         }
         catch (TimeoutException) { return false; }
-        finally { await CloseAsync(id, conduit); }
+        finally { await CloseAsync(id, conduit, complete); }
     }
 
     private async Task RunAsync()
@@ -183,7 +187,7 @@ public sealed class TunnelLink : IAsyncDisposable
 
             case SessionMessageType.TunnelData:
                 if (!_conduits.TryGetValue(SessionChannel.ParseTunnelId(p), out var target)) break;
-                if (p.Length == 4) { target.Incoming.Writer.TryComplete(); break; }   // fin de datos en este sentido
+                if (p.Length == 4) { target.AllReceived = true; target.Incoming.Writer.TryComplete(); break; }   // fin de datos en este sentido
                 // Quien manda más de su crédito no respeta el protocolo.
                 if (Interlocked.Add(ref target.Unread, p.Length - 4) > Window) { await target.Stop.CancelAsync(); break; }
                 target.Incoming.Writer.TryWrite(p);
@@ -197,7 +201,10 @@ public sealed class TunnelLink : IAsyncDisposable
                 break;
 
             case SessionMessageType.TunnelClose:
-                if (_conduits.TryRemove(SessionChannel.ParseTunnelId(p), out var gone)) { gone.Opened.TrySetResult(false); await gone.Stop.CancelAsync(); }
+                if (!_conduits.TryRemove(SessionChannel.ParseTunnelId(p), out var gone)) break;
+                gone.Opened.TrySetResult(false);
+                // Si ya lo mandó todo, lo que queda por entregar a la aplicación se entrega.
+                await (gone.AllReceived ? gone.StopSending : gone.Stop).CancelAsync();
                 break;
 
             case SessionMessageType.Ping:
@@ -208,6 +215,7 @@ public sealed class TunnelLink : IAsyncDisposable
 
     private async Task ConnectOutAsync(int id, Conduit conduit, string host, int port)
     {
+        bool complete = false;
         try
         {
             using var tcp = new TcpClient { NoDelay = true };
@@ -226,24 +234,31 @@ public sealed class TunnelLink : IAsyncDisposable
             await _channel.SendTunnelOpenedAsync(id, ok, _stop.Token);
             if (!ok) return;
             FileLog.Info($"Túnel abierto hacia {host}:{port}");
-            await PumpAsync(id, conduit, tcp.Client, _stop.Token);
+            complete = await PumpAsync(id, conduit, tcp.Client, _stop.Token);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { /* sesión cerrada */ }
-        finally { await CloseAsync(id, conduit); }
+        finally { await CloseAsync(id, conduit, complete); }
     }
 
-    // Los dos sentidos a la vez. Que uno acabe no corta el otro (medio cierre de TCP); un error, sí.
-    private async Task PumpAsync(int id, Conduit conduit, Socket socket, CancellationToken ct)
+    // Los dos sentidos a la vez. Que uno acabe no corta el otro (medio cierre de TCP); un error, sí, salvo
+    // que el otro lado ya lo hubiera mandado todo. True si los dos llegaron a su final.
+    private async Task<bool> PumpAsync(int id, Conduit conduit, Socket socket, CancellationToken ct)
     {
         using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, conduit.Stop.Token, _stop.Token);
-        var outgoing = Guard(SendLoopAsync(id, conduit, socket, both.Token));
+        using var sending = CancellationTokenSource.CreateLinkedTokenSource(both.Token, conduit.StopSending.Token);
+        var outgoing = Guard(SendLoopAsync(id, conduit, socket, sending.Token));
         var incoming = Guard(ReceiveLoopAsync(id, conduit, socket, both.Token));
-        await Task.WhenAll(outgoing, incoming);
+        var ended = await Task.WhenAll(outgoing, incoming);
+        return ended[0] && ended[1];
 
-        async Task Guard(Task direction)
+        async Task<bool> Guard(Task direction)
         {
-            try { await direction; }
-            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException or ObjectDisposedException) { await both.CancelAsync(); }
+            try { await direction; return true; }
+            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException or ObjectDisposedException)
+            {
+                if (!conduit.StopSending.IsCancellationRequested) await both.CancelAsync();
+                return false;
+            }
         }
     }
 
@@ -276,10 +291,11 @@ public sealed class TunnelLink : IAsyncDisposable
         socket.Shutdown(SocketShutdown.Send);
     }
 
-    private async Task CloseAsync(int id, Conduit conduit)
+    // Una conexión que acabó bien no manda nada: el otro lado ya tiene el fin de datos y puede estar entregándolos.
+    private async Task CloseAsync(int id, Conduit conduit, bool complete)
     {
         await conduit.Stop.CancelAsync();
-        if (!_conduits.TryRemove(id, out _) || _stop.IsCancellationRequested) return;
+        if (!_conduits.TryRemove(id, out _) || complete || _stop.IsCancellationRequested) return;
         try { await _channel.SendTunnelCloseAsync(id, _stop.Token); }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
     }

@@ -55,6 +55,13 @@ public sealed class ClientConfig
     /// <summary>Si está activo, pide confirmación al usuario cuando alguien intenta controlar este equipo.</summary>
     public bool ConfirmAccess { get; set; } = false;
 
+    /// <summary>Deja que quien tenga la contraseña de este equipo llegue, a través de él, a otros de su red
+    /// (túneles). Apagado de fábrica: abre más que la pantalla.</summary>
+    public bool AllowTunnels { get; set; } = false;
+
+    /// <summary>Túneles guardados en este gestor.</summary>
+    public List<Client.TunnelRule> Tunnels { get; set; } = [];
+
     /// <summary>
     /// Aceptar certificados TLS autofirmados (API HTTPS y sesión cifrada sobre el relay). Activo por
     /// defecto: RemoteSoc genera certificados autofirmados. Ponlo en false solo si instalas certificados

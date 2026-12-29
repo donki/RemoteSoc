@@ -425,6 +425,53 @@ public sealed class WindowsAppTests : IDisposable
     }
 
     [Fact]
+    public void Tuneles_SeAbrenSeGuardanSeCierranYSeBorran()
+    {
+        Sta.Run(() =>
+        {
+            var cfg = Config();
+            var device = new RemoteSoc.Protocol.DeviceInfo("PC-1", "Oficina", true, default);
+            using var tunnels = new RemoteSoc.Client.TunnelManager((_, _) => throw new IOException("sin sesión"));
+            bool reach = true;
+            using var d = new TunnelsDialog(cfg, device, tunnels, _ => Task.FromResult(reach)) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000) };
+            d.Show();
+            var boxes = Sta.All<TextBox>(d).OrderBy(b => b.AccessibleName!.StartsWith("Destino", StringComparison.Ordinal) ? 0 : 1).ToList();
+            void Add(string target, string port) { boxes[0].Text = target; boxes[1].Text = port; Sta.All<Button>(d).Single(b => b.Name == "AddTunnel").PerformClick(); Application.DoEvents(); }
+            Button Named(string name) => Sta.All<Button>(d).Single(b => b.Name == name);
+
+            Add("sin puerto", ""); Add("nas:443", "70000");
+            Assert.Equal(2, _messages.Count);
+            Assert.Empty(cfg.Tunnels);
+
+            reach = false; Add("nas:443", "");      // no se llega al equipo: no queda nada
+            Assert.Empty(tunnels.Open);
+
+            reach = true; Add("nas:443", "");
+            var rule = Assert.Single(cfg.Tunnels);
+            Assert.True(rule.LocalPort > 0);        // el puerto que tocó, para que la próxima vez sea el mismo
+            Assert.Equal(rule, Assert.Single(tunnels.Open).Rule);
+            Named("Use").PerformClick();
+            Assert.Equal($"127.0.0.1:{rule.LocalPort}", _clipboard);
+
+            Add("otro:80", rule.LocalPort.ToString());
+            Assert.Contains(_messages, m => m.Text.Contains("ya está en uso", StringComparison.Ordinal));
+
+            Named("Toggle").PerformClick(); Application.DoEvents();
+            Assert.Empty(tunnels.Open);
+            Assert.False(Named("Use").Enabled);
+            Named("Toggle").PerformClick(); Application.DoEvents();
+            Assert.Equal(rule, Assert.Single(tunnels.Open).Rule);
+            Named("Delete").PerformClick(); Application.DoEvents();
+            Assert.Empty(cfg.Tunnels);
+            Assert.Empty(tunnels.Open);
+
+            Add("pc:3389", "");
+            Named("Use").PerformClick();
+            Assert.Equal("mstsc.exe", _started.Single().FileName);
+        });
+    }
+
+    [Fact]
     public void Gestor_SinServidor_DiceQueReconecta()
     {
         UiHooks.CreateHttp = _ => new HttpClient(new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError))) { BaseAddress = new Uri("http://remotesoc.test") };

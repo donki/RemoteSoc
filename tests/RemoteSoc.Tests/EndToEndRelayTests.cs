@@ -222,7 +222,7 @@ public sealed class EndToEndRelayTests
         return buf;
     }
 
-    private static Process StartRelay(int port)
+    internal static Process StartRelay(int port)
     {
         // ruta a RemoteSocRelay.exe compilado (packaging/build-relay.ps1)
         var baseDir = AppContext.BaseDirectory;
@@ -250,7 +250,7 @@ public sealed class EndToEndRelayTests
         return dir?.FullName ?? throw new DirectoryNotFoundException("No se encontró la raíz del repo (RemoteSoc.slnx).");
     }
 
-    private static int GetFreeTcpPort()
+    internal static int GetFreeTcpPort()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
         l.Start();
@@ -259,7 +259,7 @@ public sealed class EndToEndRelayTests
         return port;
     }
 
-    private static async Task WaitForTcpAsync(int port, TimeSpan timeout)
+    internal static async Task WaitForTcpAsync(int port, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)

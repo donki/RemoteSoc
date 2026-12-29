@@ -1,6 +1,9 @@
 using RemoteSoc.Protocol;
 using RemoteSocServer;
 
+// La usa la actualización del propio servidor para comprobar que el programa nuevo arranca aquí.
+if (args is ["--version"]) { Console.WriteLine(AppVersion.Current); return; }
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddWindowsService(o => o.ServiceName = "RemoteSocServer"); // solo actúa si lo lanza Windows como servicio
 
@@ -29,6 +32,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RegistryStore>();
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<AttemptLimiter>();
+builder.Services.AddSingleton<PackagePublisher>();
+builder.Services.AddSingleton(serverCert);
+builder.Services.AddHostedService<GatewayAgent>();
 
 var app = builder.Build();
 
@@ -200,6 +206,17 @@ app.MapGet("/api/update/download", async (HttpContext ctx, string? platform, Upd
     finally { upd.EndDownload(); }
 });
 
+// Publicar una versión nueva: hacen falta la clave de acceso, el usuario de gestión y la firma del paquete.
+app.MapPost("/api/update/publish", async (HttpContext ctx, string? platform, string? version, string? signature, RegistryStore store, UpdateService upd, PackagePublisher publisher) =>
+{
+    if (!store.IsApiTokenValid(BearerToken(ctx.Request))) return Results.Unauthorized();
+    if (!upd.Enabled) return Results.NotFound();
+    if (ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size) size.MaxRequestBodySize = PackagePublisher.MaxSize;
+    var r = await publisher.PublishAsync(platform ?? "", version ?? "", signature, ctx.Request.Body, ctx.RequestAborted);
+    if (r.Restarting) ctx.Response.OnCompleted(() => { publisher.RestartSoon(); return Task.CompletedTask; });
+    return Results.Text(r.Message, statusCode: r.Status);
+});
+
 app.MapGet("/", () => "RemoteSocServer up");
 
 app.Run();
@@ -213,14 +230,14 @@ static string? ClientIp(HttpContext http)
     return ip.ToString();
 }
 
-static IResult RequireApiToken(HttpRequest http, RegistryStore store, Func<IResult> onAuthorized)
+static string? BearerToken(HttpRequest http)
 {
     var auth = http.Headers.Authorization.ToString();
-    var token = auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-        ? auth["Bearer ".Length..]
-        : null;
-    return store.IsApiTokenValid(token) ? onAuthorized() : Results.Unauthorized();
+    return auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth["Bearer ".Length..] : null;
 }
+
+static IResult RequireApiToken(HttpRequest http, RegistryStore store, Func<IResult> onAuthorized) =>
+    store.IsApiTokenValid(BearerToken(http)) ? onAuthorized() : Results.Unauthorized();
 
 // Hace accesible Program a WebApplicationFactory en el proyecto de tests.
 public partial class Program;

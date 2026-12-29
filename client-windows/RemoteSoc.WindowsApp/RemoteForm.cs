@@ -12,8 +12,6 @@ namespace RemoteSoc.WindowsApp;
 /// </summary>
 public sealed class RemoteForm : ChromeForm
 {
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
-
     private readonly ClientConfig _cfg;
     private readonly CancellationTokenSource _cts = new();
     private readonly Label _statusPill;
@@ -118,6 +116,7 @@ public sealed class RemoteForm : ChromeForm
 
     private async Task OnSessionAcceptedAsync(RelayConnection relay, SessionTicket ticket)
     {
+        if (ticket.Mode == SessionMode.Tunnel) { await ServeTunnelAsync(_cfg, relay, ticket, UpdateSessionsUi, _cts.Token); return; }
         if (_confirmAccess)
         {
             bool allow = (bool)Invoke(new Func<bool>(() => AskAllow(ticket.Peer)))!;
@@ -143,8 +142,8 @@ public sealed class RemoteForm : ChromeForm
             lock (_hosts) n = _hosts.Count;
             if (n == 0)
             {
-                _sessionLabel.Text = L.T("Nadie está controlando este equipo");
-                _sessionLabel.ForeColor = Colors.TextSecondary;
+                _sessionLabel.Text = TunnelText() ?? L.T("Nadie está controlando este equipo");
+                _sessionLabel.ForeColor = TunnelText() is null ? Colors.TextSecondary : Theme.Success;
             }
             else
             {
@@ -273,14 +272,4 @@ public sealed class RemoteForm : ChromeForm
         _cfg.Save();
         AutoStart.Apply(value);
     }
-
-    // La petición debe verse SIEMPRE en este equipo (el controlado): al frente aunque la app esté en
-    // la bandeja, y con sonido.
-    private static bool AskAllow(string peer) => SocDialog.AskAllow(peer, f =>
-    {
-        f.Activate();
-        f.BringToFront();
-        SetForegroundWindow(f.Handle);
-        System.Media.SystemSounds.Exclamation.Play();
-    });
 }

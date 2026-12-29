@@ -237,7 +237,7 @@ public class MainActivity : Activity
                 await api.LoginAsync(_cfg.ApiUser, _cfg.ApiPassword);
                 _api = api;
             }
-            _devices = (await _api.ListDevicesAsync()).Where(d => d.DeviceId != _deviceId)
+            _devices = (await _api.ListDevicesAsync()).Where(d => d.DeviceId != _deviceId && d.Kind != ClientKind.Gateway)   // el servidor no tiene pantalla
                 .OrderBy(d => d.Group.Length == 0).ThenBy(d => d.Group).ThenBy(d => d.Alias).ToList();
             _list.Adapter = new DeviceAdapter(this, _devices);
             _status.Text = _devices.Count == 1 ? S.T("1 equipo conectado", "1 computer online") : _devices.Count + S.T(" equipos conectados", " computers online");

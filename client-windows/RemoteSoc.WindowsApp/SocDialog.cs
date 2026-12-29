@@ -80,9 +80,9 @@ internal class SocDialog : Form
     }
 
     /// <summary>«¿Dejas que X controle este equipo?». Sin respuesta en 30 s, se deniega.</summary>
-    public static bool AskAllow(string peer, Action<Form> bringToFront)
+    public static bool AskAllow(string peer, Action<Form> bringToFront, bool tunnel = false)
     {
-        using var d = new AllowDialog(string.IsNullOrWhiteSpace(peer) ? L.T("Un equipo remoto") : peer) { TopMost = true };
+        using var d = new AllowDialog(string.IsNullOrWhiteSpace(peer) ? L.T("Un equipo remoto") : peer, tunnel) { TopMost = true };
         using var timer = new System.Windows.Forms.Timer { Interval = 30_000 };
         timer.Tick += (_, _) => { timer.Stop(); d.DialogResult = DialogResult.No; d.Close(); };
         d.Shown += (_, _) => { timer.Start(); bringToFront(d); };
@@ -91,11 +91,12 @@ internal class SocDialog : Form
 
     private sealed class AllowDialog : SocDialog
     {
-        public AllowDialog(string who) : base(L.T("RemoteSoc: solicitud de control"), 420, 200)
+        public AllowDialog(string who, bool tunnel) : base(L.T("RemoteSoc: solicitud de control"), 420, 200)
         {
             StartPosition = FormStartPosition.CenterScreen;
-            Stack(Paragraph(L.T("«{0}» quiere controlar este equipo.", who), 360, Theme.Title, Theme.Current.PrimaryText),
-                  Paragraph(L.T("Verá la pantalla y podrá usar el teclado y el ratón. ¿Lo permites?"), 360));
+            Stack(Paragraph(tunnel ? L.T("«{0}» quiere usar la red de este equipo.", who) : L.T("«{0}» quiere controlar este equipo.", who), 360, Theme.Title, Theme.Current.PrimaryText),
+                  Paragraph(tunnel ? L.T("Podrá conectarse a otros equipos de esta red a través de este. ¿Lo permites?")
+                      : L.T("Verá la pantalla y podrá usar el teclado y el ratón. ¿Lo permites?"), 360));
             AddButton(Glyphs.Ok, L.T("Permitir"), ButtonKind.Primary, DialogResult.Yes);
             AddButton(Glyphs.Cancel, L.T("Denegar"), ButtonKind.Outline, DialogResult.No);
         }

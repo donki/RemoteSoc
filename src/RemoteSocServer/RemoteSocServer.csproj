@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RemoteSoc.Protocol\RemoteSoc.Protocol.csproj" />
+    <ProjectReference Include="..\..\client-windows\RemoteSoc.Client\RemoteSoc.Client.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
   </ItemGroup>
 

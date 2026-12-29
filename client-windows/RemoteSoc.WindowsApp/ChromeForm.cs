@@ -1,3 +1,7 @@
+using System.Runtime.InteropServices;
+using RemoteSoc.Client;
+using RemoteSoc.Protocol;
+
 namespace RemoteSoc.WindowsApp;
 
 /// <summary>
@@ -133,6 +137,47 @@ public class ChromeForm : Form
         p.Controls.Add(new Label { Name = "Version", Dock = DockStyle.Right, AutoSize = false, Width = 110, Text = "v" + Protocol.AppVersion.Current,
             Font = Theme.Hint, ForeColor = Colors.TextSecondary, TextAlign = ContentAlignment.BottomRight });
         return p;
+    }
+
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    // La petición debe verse SIEMPRE en este equipo (el controlado): al frente aunque la app esté en
+    // la bandeja, y con sonido.
+    private static void Alert(Form f)
+    {
+        f.Activate();
+        f.BringToFront();
+        SetForegroundWindow(f.Handle);
+        System.Media.SystemSounds.Exclamation.Play();
+    }
+
+    private protected bool AskAllow(string peer) => SocDialog.AskAllow(peer, Alert);
+
+    // Quién está usando ahora la red de este equipo con túneles.
+    private readonly List<string> _tunnelPeers = [];
+
+    private protected string? TunnelText()
+    {
+        lock (_tunnelPeers)
+            return _tunnelPeers.Count == 0 ? null : L.T("Usan la red de este equipo: {0}", string.Join(", ", _tunnelPeers.Distinct()));
+    }
+
+    /// <summary>Atiende una sesión de túneles, si este equipo los permite (y, si pide confirmación, si la dan).</summary>
+    private protected async Task ServeTunnelAsync(ClientConfig cfg, RelayConnection relay, SessionTicket ticket, Action changed, CancellationToken ct)
+    {
+        using var _ = relay;
+        var who = string.IsNullOrWhiteSpace(ticket.Peer) ? L.T("Un equipo remoto") : ticket.Peer;
+        bool allowed = cfg.AllowTunnels && (!cfg.ConfirmAccess || (bool)Invoke(new Func<bool>(() => SocDialog.AskAllow(ticket.Peer, Alert, tunnel: true)))!);
+        FileLog.Info($"Túneles de '{ticket.Peer}' {(allowed ? "ACEPTADOS" : "DENEGADOS")} (sesión {ticket.SessionId})");
+        if (allowed) { lock (_tunnelPeers) _tunnelPeers.Add(who); changed(); }
+        try { await TunnelLink.ServeAsync(relay.Stream, AgentIdentity.Certificate, ticket.SessionKey, allowed, ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { FileLog.Warn($"Túneles de '{ticket.Peer}' terminados con error", ex); }
+        finally
+        {
+            if (allowed) { lock (_tunnelPeers) _tunnelPeers.Remove(who); if (!IsDisposed) changed(); }
+            FileLog.Info($"Túneles de '{ticket.Peer}' finalizados (sesión {ticket.SessionId})");
+        }
     }
 
     private protected static void ShowConnected(Label pill, bool connected)

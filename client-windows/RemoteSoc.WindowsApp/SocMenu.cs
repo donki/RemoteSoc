@@ -18,6 +18,7 @@ internal static class SocMenu
     public const string GlyphOpen = "\uE8A7";        // OpenInNewWindow
     public const string GlyphConnect = "\uE703";     // Connect
     public const string GlyphRdp = "\uE7F4";         // TVMonitor
+    public const string GlyphTunnel = "\uE968";      // NetworkTower
     public const string GlyphMove = "\uE8DE";        // MoveToFolder
     public const string GlyphShield = "\uE72E";      // Lock (confirmar el control)
     public const string GlyphStartup = "\uE770";     // System (iniciar con Windows)

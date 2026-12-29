@@ -27,8 +27,9 @@ public sealed class TunnelForwarder : IDisposable
     private readonly Func<CancellationToken, Task<TunnelLink>> _link;
     private readonly CancellationTokenSource _stop = new();
 
+    /// <summary>El túnel, ya con el puerto que le ha tocado.</summary>
     public TunnelRule Rule { get; }
-    public int LocalPort { get; }
+    public int LocalPort => Rule.LocalPort;
     /// <summary>Una conexión no ha podido llegar a su destino (y por qué, si ha habido un error).</summary>
     public event Action<TunnelForwarder, Exception?>? Failed;
     /// <summary>Una conexión ha llegado a su destino.</summary>
@@ -38,12 +39,11 @@ public sealed class TunnelForwarder : IDisposable
     /// <exception cref="SocketException">El puerto está ocupado.</exception>
     public TunnelForwarder(TunnelRule rule, Func<CancellationToken, Task<TunnelLink>> link)
     {
-        Rule = rule;
         _link = link;
         _listener = new TcpListener(IPAddress.Loopback, rule.LocalPort);
         _listener.ExclusiveAddressUse = true;
         _listener.Start();
-        LocalPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
+        Rule = rule with { LocalPort = ((IPEndPoint)_listener.LocalEndpoint).Port };
         _ = AcceptAsync();
     }
 
@@ -87,9 +87,16 @@ public sealed class TunnelManager(Func<string, CancellationToken, Task<TunnelLin
 
     public IReadOnlyList<TunnelForwarder> Open { get { lock (_lock) return [.. _open]; } }
 
+    /// <summary>Una conexión de cualquier túnel no ha llegado a su destino.</summary>
+    public event Action<TunnelForwarder, Exception?>? Failed;
+
+    /// <summary>Abre ya la sesión con el equipo, si no lo está: así los errores salen al abrir el túnel.</summary>
+    public Task EnsureAsync(string deviceId, CancellationToken ct = default) => LinkAsync(deviceId, ct);
+
     public TunnelForwarder Add(TunnelRule rule)
     {
         var f = new TunnelForwarder(rule, ct => LinkAsync(rule.DeviceId, ct));
+        f.Failed += (sender, ex) => Failed?.Invoke(sender, ex);
         lock (_lock) _open.Add(f);
         FileLog.Info($"Túnel: 127.0.0.1:{f.LocalPort} -> {rule.Host}:{rule.Port} por '{rule.DeviceId}'");
         return f;
@@ -122,5 +129,11 @@ public sealed class TunnelManager(Func<string, CancellationToken, Task<TunnelLin
         finally { peer.Gate.Release(); }
     }
 
-    public void Dispose() { foreach (var f in Open) Remove(f); }
+    public void Dispose()
+    {
+        foreach (var f in Open) Remove(f);
+        List<Peer> left;
+        lock (_lock) { left = [.. _peers.Values]; _peers.Clear(); }
+        foreach (var p in left) if (p.Link is { } link) _ = link.DisposeAsync().AsTask();
+    }
 }
