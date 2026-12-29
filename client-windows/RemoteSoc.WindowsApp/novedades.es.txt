@@ -1,4 +1,4 @@
-# 2026.12.29.13
+# 2026.12.29.14
 Web de gestión en tu servidor: ve los equipos conectados, consulta y exporta sus contraseñas y contrólalos desde el navegador.
 Trae las contraseñas de los equipos del servidor, o impórtalas de un archivo, con el botón de la llave.
 El programa se actualiza también desde GitHub, y solo instala versiones con nuestra firma.

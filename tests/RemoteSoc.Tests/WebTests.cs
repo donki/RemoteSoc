@@ -279,6 +279,15 @@ public sealed class WebTests
     }
 
     [Fact]
+    public async Task El_control_tambien_se_abre_por_http2()
+    {
+        await using var f = Server();
+        var remote = f.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Single(e => e.RoutePattern.RawText!.Contains("/remote/"));
+        Assert.Contains("CONNECT", remote.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()!.HttpMethods);
+    }
+
+    [Fact]
     public async Task Un_equipo_suplantado_no_recibe_nada()
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));

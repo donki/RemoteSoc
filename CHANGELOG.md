@@ -5,7 +5,7 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
-## 2026.12.29.13 — Web en el servidor y actualizaciones desde GitHub
+## 2026.12.29.14 — Web en el servidor y actualizaciones desde GitHub
 
 ### Añadido
 - **Web de gestión** en el propio servidor (`https://<servidor>:<puerto>/`), con la cuenta de gestión: equipos conectados,

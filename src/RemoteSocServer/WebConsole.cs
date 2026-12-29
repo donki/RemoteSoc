@@ -104,7 +104,8 @@ internal static class WebConsole
             return Results.File(System.Text.Encoding.UTF8.GetBytes(export.Encrypt(req.Passphrase!)), "application/octet-stream", "remotesoc.socconf");
         });
 
-        signedIn.MapGet("/remote/{id}", async (string id, HttpContext ctx, RegistryStore store, IHostApplicationLifetime life) =>
+        // Con HTTP/2 el navegador abre el WebSocket con CONNECT; con HTTP/1.1, con GET.
+        signedIn.MapMethods("/remote/{id}", [HttpMethods.Get, HttpMethods.Connect], async (string id, HttpContext ctx, RegistryStore store, IHostApplicationLifetime life) =>
         {
             if (!ctx.WebSockets.IsWebSocketRequest) return Results.BadRequest();
             var ip = Address(ctx);

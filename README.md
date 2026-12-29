@@ -81,7 +81,7 @@ La clave pública de la firma está en `src/RemoteSoc.Protocol/PackageSignature.
 
 ## Pruebas
 
-A 2026-12-29: **277 pruebas**, todas correctas (274 en una pasada normal; tres necesitan el relay compilado y corren
+A 2026-12-29: **278 pruebas**, todas correctas (275 en una pasada normal; tres necesitan el relay compilado y corren
 con `REMOTESOC_E2E_RELAY=1`). El banco tarda **unos 13 s**
 (`dotnet test --no-build`; 12 s con cobertura).
 
