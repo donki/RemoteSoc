@@ -15,8 +15,12 @@ namespace RemoteSoc.Protocol;
 ///   · VideoFrame:  [1 byte keyframe][8 bytes timestamp][bytes codificados].
 ///   · Input:       6 × int32 (kind, x, y, code, down, wheel) — espejo del evento nativo.
 ///
-/// El contenido va, por ahora, en claro sobre el relay; el cifrado extremo a extremo entre
-/// clientes se añade como capa por encima de este framing (seam marcado en la sesión).
+/// Va siempre dentro del TLS extremo a extremo entre los dos clientes: el relay solo ve bytes opacos.
+///
+/// Un fotograma es un <c>VideoFrame</c> (pantalla entera) o varios <c>VideoPatch</c> (las zonas que
+/// han cambiado) y termina en un <c>FrameEnd</c>. El controlador contesta con <c>FrameAck</c>: el
+/// agente no deja más de unos pocos fotogramas en camino, así la imagen no se retrasa aunque la
+/// línea sea lenta.
 /// </summary>
 public enum SessionMessageType : byte
 {
@@ -30,11 +34,20 @@ public enum SessionMessageType : byte
     MonitorInfo = 8,   // agente -> controlador: [4 count][4 currentIndex] (pantallas disponibles)
     SelectMonitor = 9, // controlador -> agente: [4 index] (cambiar de pantalla capturada)
     SetQuality = 10,   // controlador -> agente: [4 quality 1..100][1 grayscale 0/1]
+    Auth = 11,         // controlador -> agente, lo primero: clave de sesión del billete (UTF-8)
+    VideoPatch = 12,   // [4 x][4 y][4 ancho][4 alto][JPEG de esa zona]
+    FrameEnd = 13,     // agente -> controlador: [4 secuencia]
+    FrameAck = 14,     // controlador -> agente: [4 secuencia]
+    Ping = 15,         // [8 marca], cualquiera de los dos; se devuelve tal cual en Pong
+    Pong = 16,
 }
 
 public readonly record struct VideoConfig(int Width, int Height);
 
 public readonly record struct VideoFrame(bool KeyFrame, long TimestampQpc, byte[] Encoded);
+
+/// <summary>Una zona de la pantalla que ha cambiado, comprimida aparte.</summary>
+public readonly record struct VideoPatch(int X, int Y, int Width, int Height, byte[] Encoded);
 
 public readonly record struct InputMessage(int Kind, int X, int Y, int Code, int Down, int Wheel);
 
@@ -71,6 +84,58 @@ public sealed class SessionChannel(Stream stream)
         BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(16), m.Down);
         BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(20), m.Wheel);
         await SendAsync(SessionMessageType.Input, p, ct);
+    }
+
+    // --- Autenticación, zonas de imagen y control de flujo ---
+
+    public ValueTask SendAuthAsync(string sessionKey, CancellationToken ct = default) =>
+        SendAsync(SessionMessageType.Auth, System.Text.Encoding.UTF8.GetBytes(sessionKey), ct);
+
+    /// <summary>¿El primer mensaje del controlador trae la clave de sesión del billete?</summary>
+    public static bool IsAuth(SessionMessageType type, byte[] payload, string sessionKey) =>
+        type == SessionMessageType.Auth && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            payload, System.Text.Encoding.UTF8.GetBytes(sessionKey));
+
+    public async ValueTask SendVideoPatchAsync(VideoPatch patch, CancellationToken ct = default)
+    {
+        var p = new byte[16 + patch.Encoded.Length];
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(0), patch.X);
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(4), patch.Y);
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(8), patch.Width);
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(12), patch.Height);
+        patch.Encoded.CopyTo(p.AsSpan(16));
+        await SendAsync(SessionMessageType.VideoPatch, p, ct);
+    }
+
+    public static VideoPatch ParseVideoPatch(byte[] p) =>
+        new(BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(0)), BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(4)),
+            BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(8)), BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(12)), p[16..]);
+
+    public ValueTask SendFrameEndAsync(int sequence, CancellationToken ct = default) =>
+        SendInt32Async(SessionMessageType.FrameEnd, sequence, ct);
+
+    public ValueTask SendFrameAckAsync(int sequence, CancellationToken ct = default) =>
+        SendInt32Async(SessionMessageType.FrameAck, sequence, ct);
+
+    public static int ParseSequence(byte[] p) => BinaryPrimitives.ReadInt32BigEndian(p.AsSpan(0));
+
+    public ValueTask SendPingAsync(long stamp, CancellationToken ct = default)
+    {
+        var p = new byte[8];
+        BinaryPrimitives.WriteInt64BigEndian(p.AsSpan(0), stamp);
+        return SendAsync(SessionMessageType.Ping, p, ct);
+    }
+
+    public ValueTask SendPongAsync(byte[] pingPayload, CancellationToken ct = default) =>
+        SendAsync(SessionMessageType.Pong, pingPayload, ct);
+
+    public static long ParsePong(byte[] p) => BinaryPrimitives.ReadInt64BigEndian(p.AsSpan(0));
+
+    private ValueTask SendInt32Async(SessionMessageType type, int value, CancellationToken ct)
+    {
+        var p = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(p.AsSpan(0), value);
+        return SendAsync(type, p, ct);
     }
 
     // --- Portapapeles ---
@@ -160,14 +225,15 @@ public sealed class SessionChannel(Stream stream)
 
     private async ValueTask SendAsync(SessionMessageType type, byte[] payload, CancellationToken ct)
     {
-        var header = new byte[5];
-        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(0), payload.Length);
-        header[4] = (byte)type;
+        // Cabecera y contenido en una sola escritura: un registro TLS en vez de dos.
+        var message = new byte[5 + payload.Length];
+        BinaryPrimitives.WriteInt32BigEndian(message.AsSpan(0), payload.Length);
+        message[4] = (byte)type;
+        payload.CopyTo(message.AsSpan(5));
         await _writeLock.WaitAsync(ct);
         try
         {
-            await stream.WriteAsync(header, ct);
-            await stream.WriteAsync(payload, ct);
+            await stream.WriteAsync(message, ct);
             await stream.FlushAsync(ct);
         }
         finally { _writeLock.Release(); }

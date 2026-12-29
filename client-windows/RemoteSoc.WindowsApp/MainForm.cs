@@ -1,4 +1,3 @@
-using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using RemoteSoc.Client;
 using RemoteSoc.Protocol;
@@ -14,10 +13,6 @@ public sealed class MainForm : ChromeForm
 {
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    private readonly Color _online = Success;
-    private readonly Color _offline = Color.FromArgb(150, 156, 168);
-    private readonly Color _selected = Color.FromArgb(0xE8, 0xE6, 0xFB); // selección índigo claro
-
     private readonly ClientConfig _cfg;
     private readonly CancellationTokenSource _cts = new();
     private readonly Label _statusPill;
@@ -31,7 +26,7 @@ public sealed class MainForm : ChromeForm
     private bool _loggedIn;
     private ClipboardBridge? _clip;
 
-    private const string NoGroup = "Sin grupo";
+    private static readonly string NoGroup = L.T("Sin grupo");
     // Filas visibles en la lista: cabeceras de grupo intercaladas con dispositivos.
     private abstract record Row;
     private sealed record GroupRow(string Name, int Count) : Row;
@@ -43,7 +38,9 @@ public sealed class MainForm : ChromeForm
     private sealed record ActiveSession(SessionHost Host, string Peer);
     private readonly List<ActiveSession> _hosts = [];
     private Label _sessionLabel = null!;
-    private Button _sendFileBtn = null!;
+    private SocButton _sendFileBtn = null!;
+    private SocButton _connectBtn = null!, _rdpBtn = null!, _moveBtn = null!;
+    private readonly Label _empty = new();
 
     private NotifyIcon _tray = null!;
     private CheckBox _confirmCheck = null!;
@@ -55,14 +52,13 @@ public sealed class MainForm : ChromeForm
     public MainForm(ClientConfig cfg)
     {
         _cfg = cfg;
-        TitleText = $"RemoteSoc gestor — {_cfg.Alias}";
-        Width = 420;
-        Height = 560;
-        MinimumSize = new Size(360, 420);
+        SetTitle(L.T("RemoteSoc gestor: {0}", _cfg.Alias), "RemoteSoc");
+        ClientSize = new Size(460, 640);
+        MinimumSize = new Size(420, 480);
         _confirmAccess = _cfg.ConfirmAccess;
         _statusPill = AddCaptionStatus();
-        // Botón siempre visible en la barra: Escritorio remoto (RDP) contra el equipo seleccionado.
-        AddCaptionButton("🖥 Escritorio remoto", (_, _) => ConnectRdpSelected());
+        AddCaptionButton(Glyphs.Settings, L.T("Ajustes"), (_, _) => OpenSettings(), "Settings");
+        AddCaptionButton(Glyphs.News, L.T("Novedades"), (_, _) => NewsDialog.Open(), "News");
         SetPill(false);
 
         BuildContent();
@@ -76,149 +72,140 @@ public sealed class MainForm : ChromeForm
         FormClosing += OnFormClosing;
     }
 
+    private static string DefaultHint => L.T("Doble clic: controlar. Clic derecho: más opciones.");
+
     private void BuildContent()
     {
-        var content = new Panel { Dock = DockStyle.Fill, BackColor = SurfaceBg };
+        var content = new Panel { Dock = DockStyle.Fill, BackColor = Colors.PageBackground, Padding = new Padding(16, 6, 16, 10) };
 
-        var sectionBar = new Panel { Dock = DockStyle.Top, Height = 40, BackColor = SurfaceBg, Padding = new Padding(18, 12, 18, 0) };
-        sectionBar.Controls.Add(new Label
-        {
-            Text = "EQUIPOS POR GRUPO",
-            ForeColor = SubText,
-            Font = new Font("Segoe UI Semibold", 8f, FontStyle.Bold),
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
-        });
-
-        var listHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14, 0, 14, 8), BackColor = SurfaceBg };
         _list.Dock = DockStyle.Fill;
         _list.BorderStyle = BorderStyle.None;
-        _list.BackColor = CardBg;
-        _list.ForeColor = SurfaceText;
+        _list.BackColor = Colors.CardBackground;
+        _list.ForeColor = Colors.TextPrimary;
         _list.IntegralHeight = false;
         _list.DrawMode = DrawMode.OwnerDrawVariable; // cabeceras de grupo + dispositivos, alturas distintas
         _list.DrawItem += DrawRowItem;
         _list.MeasureItem += MeasureRowItem;
         _list.MouseDown += OnListMouseDown;
-        listHost.Controls.Add(_list);
+        _list.SelectedIndexChanged += (_, _) => UpdateActions();
+        _empty.Text = L.T("No hay ningún equipo conectado.");
+        _empty.Dock = DockStyle.Top;
+        _empty.Height = 48;
+        _empty.TextAlign = ContentAlignment.MiddleCenter;
+        _empty.ForeColor = Colors.TextSecondary;
+        _empty.BackColor = Colors.CardBackground;
+        var listCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(8) };
+        listCard.Controls.Add(_list);
+        listCard.Controls.Add(_empty);
 
         BuildDeviceMenu();
 
-        // Panel inferior: control remoto activo + confirmación + enviar fichero.
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 150, BackColor = SurfaceBg, Padding = new Padding(18, 6, 18, 10) };
+        // Acciones del equipo elegido.
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(0, 8, 0, 8), WrapContents = false };
+        _connectBtn = new SocButton(Glyphs.Remote, L.T("Controlar")) { Name = "Connect" };
+        _connectBtn.Click += async (_, _) => await ConnectSelectedAsync();
+        _rdpBtn = new SocButton(SocMenu.GlyphRdp, kind: ButtonKind.Outline, tip: L.T("Escritorio remoto (RDP)")) { Name = "Rdp", Margin = new Padding(8, 0, 0, 0) };
+        _rdpBtn.Click += (_, _) => ConnectRdpSelected();
+        _moveBtn = new SocButton(SocMenu.GlyphMove, kind: ButtonKind.Outline, tip: L.T("Mover a grupo…")) { Name = "Move", Margin = new Padding(8, 0, 0, 0) };
+        _moveBtn.Click += async (_, _) => await MoveSelectedToGroupAsync();
+        _connectBtn.Margin = Padding.Empty;
+        actions.Controls.AddRange([_connectBtn, _rdpBtn, _moveBtn]);
 
-        _hint.Dock = DockStyle.Bottom;
-        _hint.Height = 22;
-        _hint.ForeColor = SubText;
-        _hint.TextAlign = ContentAlignment.MiddleLeft;
-        _hint.Text = "Doble clic: controlar · Clic derecho: RDP y grupos";
-
-        _sendFileBtn = new Button
-        {
-            Dock = DockStyle.Bottom,
-            Height = 34,
-            Text = "Enviar archivo al remoto",
-            Enabled = false,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Accent,
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 9f),
-        };
-        _sendFileBtn.FlatAppearance.BorderSize = 1;
-        _sendFileBtn.FlatAppearance.BorderColor = PrimaryDark; // borde sutil del botón primario
+        // Este equipo: quién lo controla, enviarle un archivo y pedir confirmación.
+        var mine = new Card { Dock = DockStyle.Bottom, Height = 92, Padding = new Padding(14, 8, 10, 8) };
+        _sessionLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.Transparent, AutoEllipsis = true, UseMnemonic = false };
+        _sendFileBtn = new SocButton(Glyphs.SendFile, kind: ButtonKind.Ghost, tip: L.T("Enviar archivo a los equipos remotos conectados")) { Name = "SendFile", Dock = DockStyle.Right, Enabled = false };
         _sendFileBtn.Click += async (_, _) => await SendFileToRemotesAsync();
-
-        _confirmCheck = new CheckBox
-        {
-            Dock = DockStyle.Bottom,
-            Height = 26,
-            Text = "Pedir confirmación cuando alguien controle este equipo",
-            ForeColor = SurfaceText,
-            Checked = _confirmAccess,
-        };
+        _confirmCheck = new CheckBox { Dock = DockStyle.Bottom, Height = 32, Text = L.T("Pedir confirmación cuando alguien controle este equipo"),
+            ForeColor = Colors.TextPrimary, BackColor = Color.Transparent, Checked = _confirmAccess };
         _confirmCheck.CheckedChanged += (_, _) => SetConfirmAccess(_confirmCheck.Checked);
+        mine.Controls.Add(_sessionLabel);
+        mine.Controls.Add(_sendFileBtn);
+        mine.Controls.Add(_confirmCheck);
 
-        _sessionLabel = new Label { Dock = DockStyle.Bottom, Height = 24, ForeColor = SurfaceText };
+        var mineTitle = SectionLabel(L.T("Este equipo"));
+        mineTitle.Dock = DockStyle.Bottom;
+        _hint.Text = DefaultHint;
 
-        var sessTitle = new Label
-        {
-            Dock = DockStyle.Bottom,
-            Height = 18,
-            Text = "CONTROL REMOTO",
-            ForeColor = SubText,
-            Font = new Font("Segoe UI Semibold", 8f, FontStyle.Bold),
-        };
-
-        bottom.Controls.Add(_hint);
-        bottom.Controls.Add(_sendFileBtn);
-        bottom.Controls.Add(_confirmCheck);
-        bottom.Controls.Add(_sessionLabel);
-        bottom.Controls.Add(sessTitle);
-
-        // Orden de z importante para el docking: el control Fill (listHost) debe ir PRIMERO
-        // (al fondo) para que se acople el último y ocupe solo el hueco; si va al frente, la
-        // cabecera Top se dibuja encima y tapa el primer equipo de la lista.
-        content.Controls.Add(listHost);
-        content.Controls.Add(bottom);
-        content.Controls.Add(sectionBar);
+        // Orden de acople: el que llena va primero (al fondo) y ocupa el hueco que dejan los demás.
+        content.Controls.Add(listCard);
+        content.Controls.Add(SectionLabel(L.T("Equipos por grupo")));
+        content.Controls.Add(actions);
+        content.Controls.Add(mineTitle);
+        content.Controls.Add(mine);
+        content.Controls.Add(Footer(_hint));
         Controls.Add(content);
+        content.BringToFront();   // la cabecera se acopla antes
 
         UpdateSessionsUi();
+        UpdateActions();
     }
 
-    private void MeasureRowItem(object? sender, MeasureItemEventArgs e)
+    private void UpdateActions()
     {
-        e.ItemHeight = (e.Index >= 0 && e.Index < _rows.Count && _rows[e.Index] is GroupRow) ? 30 : 56;
+        bool any = SelectedDevice() is not null;
+        _connectBtn.Enabled = _rdpBtn.Enabled = _moveBtn.Enabled = any;
     }
+
+    private void MeasureRowItem(object? sender, MeasureItemEventArgs e) =>
+        e.ItemHeight = LogicalToDeviceUnits(e.Index >= 0 && e.Index < _rows.Count && _rows[e.Index] is GroupRow ? 30 : 56);
 
     private void DrawRowItem(object? sender, DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= _rows.Count) return;
         var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = e.Bounds;
+        int U(int px) => LogicalToDeviceUnits(px);
+        const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        using (var bg = new SolidBrush(Colors.CardBackground)) g.FillRectangle(bg, r);
 
         if (_rows[e.Index] is GroupRow grp)
         {
-            using var bg = new SolidBrush(Color.FromArgb(0xF0, 0xF1, 0xF5));
-            g.FillRectangle(bg, r);
-            using var fGrp = new Font("Segoe UI Semibold", 9f, FontStyle.Bold);
-            using var bGrp = new SolidBrush(SubText);
-            g.DrawString($"{grp.Name.ToUpperInvariant()}  ·  {grp.Count}", fGrp, bGrp, r.Left + 14, r.Top + 7);
-            using var pen = new Pen(Divider);
-            g.DrawLine(pen, r.Left + 14, r.Bottom - 1, r.Right - 14, r.Bottom - 1);
+            TextRenderer.DrawText(g, $"{grp.Name}  ·  {grp.Count}", Theme.Section,
+                Rectangle.FromLTRB(r.Left + U(10), r.Top, r.Right - U(10), r.Bottom), Colors.PrimaryText, Colors.CardBackground, flags);
             return;
         }
 
         var d = ((DeviceRow)_rows[e.Index]).Device;
-        bool selected = (e.State & DrawItemState.Selected) != 0;
-        using (var bg = new SolidBrush(selected ? _selected : CardBg))
-            g.FillRectangle(bg, r);
-
-        var dot = new Rectangle(r.Left + 22, r.Top + r.Height / 2 - 5, 10, 10);
-        using (var db = new SolidBrush(d.Online ? _online : _offline))
-            g.FillEllipse(db, dot);
-
-        using var fAlias = new Font("Segoe UI Semibold", 10.5f);
-        using var fId = new Font("Segoe UI", 8.5f);
-        using var bMain = new SolidBrush(SurfaceText);
-        using var bDim = new SolidBrush(SubText);
-        var label = d.Kind == ClientKind.Manager ? $"{d.Alias}  (gestor)" : d.Alias;
-        g.DrawString(label, fAlias, bMain, r.Left + 44, r.Top + 9);
-        g.DrawString(d.DeviceId, fId, bDim, r.Left + 44, r.Top + 30);
-
-        using var pen2 = new Pen(Divider);
-        g.DrawLine(pen2, r.Left + 14, r.Bottom - 1, r.Right - 14, r.Bottom - 1);
+        var back = (e.State & DrawItemState.Selected) != 0 ? Colors.SelectionSurface : Colors.CardBackground;
+        if (back != Colors.CardBackground)
+            Theme.FillRound(g, new RectangleF(r.Left + 2, r.Top + 2, r.Width - 4, r.Height - 4), U(8), back);
+        TextRenderer.DrawText(g, d.Kind == ClientKind.Manager ? Glyphs.Remote : Glyphs.Computer, Theme.Icons,
+            new Rectangle(r.Left + U(14), r.Top, U(20), r.Height), Colors.PrimaryText, back, flags);
+        int left = r.Left + U(46), right = r.Right - U(30);
+        TextRenderer.DrawText(g, d.Kind == ClientKind.Manager ? L.T("{0} (gestor)", d.Alias) : d.Alias, Theme.Strong,
+            Rectangle.FromLTRB(left, r.Top + U(8), right, r.Top + U(29)), Colors.TextPrimary, back, flags);
+        TextRenderer.DrawText(g, d.Address.Length > 0 ? $"{d.DeviceId}  ·  {d.Address}" : d.DeviceId, Theme.Hint,
+            Rectangle.FromLTRB(left, r.Top + U(29), right, r.Top + U(48)), Colors.TextSecondary, back, flags);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var dot = new SolidBrush(d.Online ? Theme.Success : Theme.Neutral);
+        g.FillEllipse(dot, r.Right - U(24), r.Top + r.Height / 2 - U(4), U(8), U(8));
     }
+
+    // --- Errores en palabras del usuario (lo técnico va al log) ---
+
+    internal static string LoginError(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
+    {
+        System.Net.HttpStatusCode.Unauthorized => L.T("El servidor no acepta las claves. Revísalas en Ajustes."),
+        System.Net.HttpStatusCode.TooManyRequests => L.T("Demasiados intentos con claves erróneas. Espera cinco minutos."),
+        _ => L.T("No se llega al servidor. Comprueba la red y la dirección en Ajustes."),
+    };
+
+    internal static string ConnectError(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
+    {
+        System.Net.HttpStatusCode.Forbidden => L.T("No se pudo conectar: la contraseña de conexión no es correcta o el equipo se ha desconectado."),
+        System.Net.HttpStatusCode.TooManyRequests => L.T("Demasiados intentos con claves erróneas. Espera cinco minutos."),
+        _ => L.T("No se pudo conectar: no se llega al servidor. Comprueba la red e inténtalo otra vez."),
+    };
 
     private void BuildDeviceMenu()
     {
         // Menú con el aspecto común de las apps sOC (General 6.14).
         _deviceMenu = SocMenu.Create();
-        _deviceMenu.Items.Add(SocMenu.Item("Conectar (RemoteSoc)", SocMenu.GlyphConnect, async (_, _) => await ConnectSelectedAsync()));
-        _deviceMenu.Items.Add(SocMenu.Item("Escritorio remoto (RDP)", SocMenu.GlyphRdp, (_, _) => ConnectRdpSelected()));
+        _deviceMenu.Items.Add(SocMenu.Item(L.T("Controlar"), SocMenu.GlyphConnect, async (_, _) => await ConnectSelectedAsync()));
+        _deviceMenu.Items.Add(SocMenu.Item(L.T("Escritorio remoto (RDP)"), SocMenu.GlyphRdp, (_, _) => ConnectRdpSelected()));
         _deviceMenu.Items.Add(SocMenu.Separator());
-        _deviceMenu.Items.Add(SocMenu.Item("Mover a grupo…", SocMenu.GlyphMove, async (_, _) => await MoveSelectedToGroupAsync()));
+        _deviceMenu.Items.Add(SocMenu.Item(L.T("Mover a grupo…"), SocMenu.GlyphMove, async (_, _) => await MoveSelectedToGroupAsync()));
     }
 
     // Abre el cliente de Escritorio remoto de Windows (mstsc.exe) contra el equipo seleccionado.
@@ -228,11 +215,11 @@ public sealed class MainForm : ChromeForm
         var d = SelectedDevice();
         if (d is null)
         {
-            UiHooks.Message("Selecciona primero un equipo de la lista.", "RemoteSoc", MessageBoxIcon.Information);
+            UiHooks.Message(L.T("Selecciona primero un equipo de la lista."), "RemoteSoc", MessageBoxIcon.Information);
             return;
         }
-        var addr = InputBox.ShowText("Escritorio remoto (RDP)",
-            $"Dirección o nombre del equipo «{d.Alias}»:",
+        var addr = InputBox.ShowText(L.T("Escritorio remoto (RDP)"),
+            L.T("Dirección o nombre del equipo «{0}»:", d.Alias),
             string.IsNullOrWhiteSpace(d.Address) ? d.DeviceId : d.Address);
         if (string.IsNullOrWhiteSpace(addr)) return;
         try
@@ -245,7 +232,7 @@ public sealed class MainForm : ChromeForm
         catch (Exception ex)
         {
             FileLog.Error($"No se pudo abrir Escritorio remoto contra '{addr.Trim()}'", ex);
-            UiHooks.Message($"No se pudo abrir Escritorio remoto: {ex.Message}", "RemoteSoc", MessageBoxIcon.Warning);
+            UiHooks.Message(L.T("No se pudo abrir Escritorio remoto. Comprueba que está instalado en este equipo."), "RemoteSoc", MessageBoxIcon.Warning);
         }
     }
 
@@ -282,6 +269,10 @@ public sealed class MainForm : ChromeForm
             rows.Add(new GroupRow(grp.Key, devs.Count));
             foreach (var d in devs) rows.Add(new DeviceRow(d));
         }
+        // Sin cambios no se rehace la lista: parpadeaba y perdía el desplazamiento cada tres segundos.
+        // LastSeen cambia siempre y no se enseña.
+        static object Shown(Row r) => r is DeviceRow d ? d.Device with { LastSeen = default } : r;
+        if (rows.Select(Shown).SequenceEqual(_rows.Select(Shown))) return;
         _rows = rows;
 
         _list.BeginUpdate();
@@ -292,6 +283,8 @@ public sealed class MainForm : ChromeForm
             : _rows.FindIndex(r => r is DeviceRow dr && dr.Device.DeviceId == _selectedDeviceId);
         _list.SelectedIndex = sel;
         _list.EndUpdate();
+        _empty.Visible = _rows.Count == 0;
+        UpdateActions();
     }
 
     private async Task MoveSelectedToGroupAsync()
@@ -300,8 +293,8 @@ public sealed class MainForm : ChromeForm
         var d = SelectedDevice();
         if (d is null) return;
         var current = string.IsNullOrWhiteSpace(d.Group) ? "" : d.Group;
-        var group = InputBox.ShowText("Mover a grupo",
-            $"Grupo para «{d.Alias}» (vacío = sin grupo):", current);
+        var group = InputBox.ShowText(L.T("Mover a grupo"),
+            L.T("Grupo para «{0}» (vacío = sin grupo):", d.Alias), current);
         if (group is null) return;
         try
         {
@@ -312,7 +305,7 @@ public sealed class MainForm : ChromeForm
         catch (Exception ex)
         {
             FileLog.Error($"No se pudo mover '{d.Alias}' al grupo '{group.Trim()}'", ex);
-            UiHooks.Message($"No se pudo mover de grupo: {ex.Message}", "RemoteSoc", MessageBoxIcon.Warning);
+            UiHooks.Message(L.T("No se pudo mover de grupo. Comprueba la conexión con el servidor e inténtalo otra vez."), "RemoteSoc", MessageBoxIcon.Warning);
         }
     }
 
@@ -327,7 +320,7 @@ public sealed class MainForm : ChromeForm
         _clip = new ClipboardBridge(this);
         _clip.LocalTextCopied += t => { lock (_hosts) foreach (var h in _hosts) _ = h.Host.SendClipboardAsync(t, _cts.Token); };
 
-        var agent = new DeviceAgent(_api, _cfg.DeviceId, _cfg.Alias, _cfg.ConnectionPassword, "remotesoc-pubkey")
+        var agent = new DeviceAgent(_api, _cfg.DeviceId, _cfg.Alias, _cfg.ConnectionPassword, AgentIdentity.Fingerprint)
         {
             Group = _cfg.Group,
             Kind = ClientKind.Manager,
@@ -348,8 +341,8 @@ public sealed class MainForm : ChromeForm
         if (_api is null) return;
         if (!_loggedIn)
         {
-            try { await _api.LoginAsync(_cfg.ApiUser, _cfg.ApiPassword, _cts.Token); _loggedIn = true; FileLog.Info($"Login del API OK (usuario '{_cfg.ApiUser}')"); }
-            catch (Exception ex) { SetPill(false); FileLog.Warn("Login del API falló; se reintentará", ex); return; }
+            try { await _api.LoginAsync(_cfg.ApiUser, _cfg.ApiPassword, _cts.Token); _loggedIn = true; ShowHint(DefaultHint); FileLog.Info($"Login del API OK (usuario '{_cfg.ApiUser}')"); }
+            catch (Exception ex) { SetPill(false); ShowHint(LoginError(ex)); FileLog.Warn("Login del API falló; se reintentará", ex); return; }
         }
         try
         {
@@ -362,11 +355,7 @@ public sealed class MainForm : ChromeForm
         catch (Exception ex) { _loggedIn = false; SetPill(false); FileLog.Warn("Fallo al listar dispositivos; se reintentará el login", ex); }
     }
 
-    private void SetPill(bool connected)
-    {
-        _statusPill.Text = connected ? "● Conectado" : "● Reconectando…";
-        _statusPill.ForeColor = connected ? Color.FromArgb(190, 255, 214) : Color.FromArgb(255, 226, 184);
-    }
+    private void SetPill(bool connected) => ShowConnected(_statusPill, connected);
 
     private async Task OnSessionAcceptedAsync(RelayConnection relay, SessionTicket ticket)
     {
@@ -376,9 +365,9 @@ public sealed class MainForm : ChromeForm
             if (!allow) { FileLog.Info($"Control entrante DENEGADO por el usuario ('{ticket.Peer}', sesión {ticket.SessionId})"); relay.Dispose(); return; }
         }
 
-        var host = new SessionHost();
+        var host = new SessionHost { SessionKey = ticket.SessionKey };
         host.ClipboardReceived += t => _clip?.ApplyRemoteText(t);
-        host.FileReceived += p => ShowHint($"Archivo recibido: {Path.GetFileName(p)}");
+        host.FileReceived += p => ShowHint(L.T("Archivo recibido: {0}", p));
         var session = new ActiveSession(host, ticket.Peer);
         lock (_hosts) _hosts.Add(session);
         UpdateSessionsUi();
@@ -393,17 +382,17 @@ public sealed class MainForm : ChromeForm
         void Apply()
         {
             List<string> peers;
-            lock (_hosts) peers = _hosts.Select(s => string.IsNullOrWhiteSpace(s.Peer) ? "remoto" : s.Peer).ToList();
+            lock (_hosts) peers = _hosts.Select(s => string.IsNullOrWhiteSpace(s.Peer) ? L.T("Un equipo remoto") : s.Peer).ToList();
             if (peers.Count == 0)
             {
-                _sessionLabel.Text = "Nadie está controlando este equipo";
-                _sessionLabel.ForeColor = SubText;
+                _sessionLabel.Text = L.T("Nadie está controlando este equipo");
+                _sessionLabel.ForeColor = Colors.TextSecondary;
                 _sendFileBtn.Enabled = false;
             }
             else
             {
-                _sessionLabel.Text = $"Controlado por: {string.Join(", ", peers)}";
-                _sessionLabel.ForeColor = _online;
+                _sessionLabel.Text = L.T("Controlado por: {0}", string.Join(", ", peers));
+                _sessionLabel.ForeColor = Theme.Success;
                 _sendFileBtn.Enabled = true;
             }
         }
@@ -416,14 +405,20 @@ public sealed class MainForm : ChromeForm
         lock (_hosts) targets = _hosts.Select(s => s.Host).ToList();
         if (targets.Count == 0) return;
 
-        if (UiHooks.PickFiles(this, "Enviar archivo a los equipos remotos conectados") is not { } files) return;
+        if (UiHooks.PickFiles(this, L.T("Enviar archivo a los equipos remotos conectados")) is not { } files) return;
 
         foreach (var f in files)
             foreach (var h in targets)
             {
-                try { await h.SendFileAsync(f, _cts.Token); } catch { }
+                try { await h.SendFileAsync(f, _cts.Token); }
+                catch (Exception ex)
+                {
+                    FileLog.Error($"No se pudo enviar '{f}'", ex);
+                    UiHooks.Message(L.T("No se pudo enviar {0}. Comprueba que el archivo existe y que la sesión sigue abierta.", Path.GetFileName(f)), "RemoteSoc", MessageBoxIcon.Warning);
+                    return;
+                }
             }
-        ShowHint($"Enviado: {string.Join(", ", files.Select(Path.GetFileName))}");
+        ShowHint(L.T("Enviado: {0}", string.Join(", ", files.Select(Path.GetFileName))));
     }
 
     private void ShowHint(string text)
@@ -453,14 +448,14 @@ public sealed class MainForm : ChromeForm
                 if (m is { UpdateAvailable: true } && !string.IsNullOrEmpty(m.Sha256))
                 {
                     FileLog.Info($"Actualización disponible v{m.LatestVersion}; descargando…");
-                    ShowHint($"Actualización disponible (v{m.LatestVersion}). Descargando…");
+                    ShowHint(L.T("Actualización disponible (v{0}). Descargando…", m.LatestVersion));
                     var dir = Path.Combine(Path.GetTempPath(), "remotesoc_update");
                     Directory.CreateDirectory(dir);
                     var dest = Path.Combine(dir, m.FileName);
                     if (await upd.DownloadWithRolloutAsync(m, dest, seed, ct: ct))
                     {
                         FileLog.Info($"Instalando actualización v{m.LatestVersion} y reiniciando");
-                        ShowHint($"Instalando actualización v{m.LatestVersion}…");
+                        ShowHint(L.T("Instalando la actualización v{0}…", m.LatestVersion));
                         WindowsUpdater.InstallAndRestart(dest);
                         if (IsHandleCreated) BeginInvoke(() => { _reallyExit = true; Close(); });
                         return;
@@ -480,20 +475,23 @@ public sealed class MainForm : ChromeForm
     {
         // Menú de la bandeja con el aspecto común de las apps sOC (General 6.14).
         var menu = SocMenu.Create();
-        menu.Items.Add(SocMenu.Item("Abrir RemoteSoc", SocMenu.GlyphOpen, (_, _) => ShowFromTray()));
+        menu.Items.Add(SocMenu.Item(L.T("Abrir RemoteSoc"), SocMenu.GlyphOpen, (_, _) => ShowFromTray()));
 
-        _confirmMenuItem = SocMenu.Item("Confirmar cuando me controlen", SocMenu.GlyphShield,
+        _confirmMenuItem = SocMenu.Item(L.T("Confirmar cuando me controlen"), SocMenu.GlyphShield,
             (_, _) => SetConfirmAccess(!_confirmAccess));
         _confirmMenuItem.Checked = _confirmAccess;
         menu.Items.Add(_confirmMenuItem);
 
-        var autoItem = SocMenu.Item("Iniciar con Windows", SocMenu.GlyphStartup);
+        var autoItem = SocMenu.Item(L.T("Iniciar con Windows"), SocMenu.GlyphStartup);
         autoItem.Checked = _cfg.AutoStart;
         autoItem.Click += (_, _) => { autoItem.Checked = !autoItem.Checked; SetAutoStart(autoItem.Checked); };
         menu.Items.Add(autoItem);
 
         menu.Items.Add(SocMenu.Separator());
-        menu.Items.Add(SocMenu.Item("Salir", SocMenu.GlyphExit, (_, _) => { _reallyExit = true; Close(); }));
+        menu.Items.Add(SocMenu.Item(L.T("Ajustes"), Glyphs.Settings, (_, _) => OpenSettings()));
+        menu.Items.Add(SocMenu.Item(L.T("Novedades"), Glyphs.News, (_, _) => NewsDialog.Open()));
+        menu.Items.Add(SocMenu.Separator());
+        menu.Items.Add(SocMenu.Item(L.T("Salir"), SocMenu.GlyphExit, (_, _) => { _reallyExit = true; Close(); }));
 
         _tray = new NotifyIcon
         {
@@ -513,7 +511,10 @@ public sealed class MainForm : ChromeForm
         WindowState = FormWindowState.Normal;
         Activate();
         BringToFront();
+        if (UiHooks.DialogShown is null) NewsDialog.ShowIfNew(_cfg);
     }
+
+    private void OpenSettings() => EditSettings(_cfg, () => { _reallyExit = true; Close(); });
 
     private void HideToTray()
     {
@@ -528,7 +529,7 @@ public sealed class MainForm : ChromeForm
         {
             e.Cancel = true;
             HideToTray();
-            _tray.ShowBalloonTip(1500, "RemoteSoc", "Sigue activo en la bandeja del sistema.", ToolTipIcon.Info);
+            _tray.ShowBalloonTip(1500, "RemoteSoc", L.T("Sigue activo en la bandeja del sistema."), ToolTipIcon.Info);
             return;
         }
         _cts.Cancel();
@@ -552,37 +553,15 @@ public sealed class MainForm : ChromeForm
         AutoStart.Apply(value);
     }
 
-    private bool AskAllow(string peer)
+    // La petición debe verse SIEMPRE en este equipo (el controlado): al frente aunque la app esté en
+    // la bandeja, y con sonido.
+    private static bool AskAllow(string peer) => SocDialog.AskAllow(peer, f =>
     {
-        var who = string.IsNullOrWhiteSpace(peer) ? "Un equipo remoto" : peer;
-        using var f = new Form
-        {
-            Text = "RemoteSoc — Solicitud de control",
-            Width = 400, Height = 180,
-            FormBorderStyle = FormBorderStyle.FixedDialog,
-            StartPosition = FormStartPosition.CenterScreen,
-            TopMost = true, MinimizeBox = false, MaximizeBox = false,
-        };
-        var lbl = new Label { Left = 16, Top = 16, Width = 360, Height = 60, Text = $"«{who}» quiere controlar este equipo.\n¿Permitir el acceso?" };
-        var allow = new Button { Text = "Permitir", Left = 196, Top = 96, Width = 85, DialogResult = DialogResult.Yes };
-        var deny = new Button { Text = "Denegar", Left = 291, Top = 96, Width = 85, DialogResult = DialogResult.No };
-        f.Controls.Add(lbl); f.Controls.Add(allow); f.Controls.Add(deny);
-        f.AcceptButton = allow; f.CancelButton = deny;
-
-        using var t = new System.Windows.Forms.Timer { Interval = 30000 };
-        t.Tick += (_, _) => { t.Stop(); f.DialogResult = DialogResult.No; f.Close(); }; // auto-deniega a los 30 s
-        // La petición debe verse SIEMPRE en este equipo (el controlado): lo traemos al frente
-        // aunque la app esté minimizada en la bandeja, y avisamos con sonido.
-        f.Shown += (_, _) =>
-        {
-            t.Start();
-            f.Activate();
-            f.BringToFront();
-            SetForegroundWindow(f.Handle);
-            System.Media.SystemSounds.Exclamation.Play();
-        };
-        return UiHooks.ShowDialog(f) == DialogResult.Yes;
-    }
+        f.Activate();
+        f.BringToFront();
+        SetForegroundWindow(f.Handle);
+        System.Media.SystemSounds.Exclamation.Play();
+    });
 
     private async Task ConnectSelectedAsync()
     {
@@ -590,7 +569,7 @@ public sealed class MainForm : ChromeForm
         var target = SelectedDevice();
         if (target is null) return;
 
-        var pwd = InputBox.Show($"Password para «{target.Alias}»", "Contraseña de conexión:", _cfg.ConnectionPassword);
+        var pwd = InputBox.Show(L.T("Conectar con «{0}»", target.Alias), L.T("Contraseña de conexión"), _cfg.ConnectionPassword);
         if (pwd is null) return;
 
         try
@@ -598,13 +577,13 @@ public sealed class MainForm : ChromeForm
             FileLog.Info($"Conectando (RemoteSoc) a '{target.Alias}' ({target.DeviceId})…");
             var ticket = await _api.CreateSessionAsync(_cfg.DeviceId, target.DeviceId, pwd, _cts.Token);
             var relay = await RelayConnection.OpenAsync(ticket, _cts.Token);
-            new ViewerForm(relay, target.Alias, _cfg.AcceptSelfSignedCerts).Show();
+            new ViewerForm(relay, target.Alias, ticket, _cfg.AcceptSelfSignedCerts).Show();
             FileLog.Info($"Sesión {ticket.SessionId} abierta con '{target.Alias}' (relay {ticket.RelayHost}:{ticket.RelayPort})");
         }
         catch (Exception ex)
         {
             FileLog.Error($"No se pudo conectar a '{target.Alias}' ({target.DeviceId})", ex);
-            UiHooks.Message($"No se pudo conectar: {ex.Message}", "RemoteSoc", MessageBoxIcon.Warning);
+            UiHooks.Message(ConnectError(ex), "RemoteSoc", MessageBoxIcon.Warning);
         }
     }
 }

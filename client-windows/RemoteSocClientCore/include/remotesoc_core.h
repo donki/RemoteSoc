@@ -37,12 +37,12 @@ typedef struct RemoteSocFrame {
     uint64_t       timestamp_qpc; // QueryPerformanceCounter en el momento de la captura
 } RemoteSocFrame;
 
-// Crea un capturador del monitor indicado (0 = primario / primer output del adaptador 0).
+// Crea un capturador del monitor indicado (de todos los adaptadores; el primario es el 0).
 // Devuelve un handle opaco o NULL si falla. Fija además el monitor activo para el mapeo del
 // ratón en remotesoc_input_inject (coordenadas relativas a ese monitor sobre el escritorio virtual).
 REMOTESOC_API void* remotesoc_capture_create(int32_t monitor_index);
 
-// Número de monitores capturables (outputs del adaptador 0). >=1, o 0 si no se puede consultar.
+// Número de monitores capturables (de todos los adaptadores). >=1, o 0 si no se puede consultar.
 REMOTESOC_API int32_t remotesoc_capture_monitor_count(void);
 
 // Intenta obtener el siguiente frame. Devuelve:
@@ -56,6 +56,23 @@ REMOTESOC_API void remotesoc_capture_release_frame(void* handle);
 
 // Destruye el capturador y libera todos sus recursos.
 REMOTESOC_API void remotesoc_capture_destroy(void* handle);
+
+// --- Diferencias entre fotogramas ---
+//
+// Guarda una copia del fotograma anterior y dice qué zonas han cambiado, para comprimir y enviar solo
+// esas. Con `half` reduce la imagen a la mitad (media de 2x2), para pantallas muy grandes.
+
+typedef struct RemoteSocRect { int32_t x, y, width, height; } RemoteSocRect;
+
+REMOTESOC_API void* remotesoc_differ_create(void);
+// Devuelve el número de zonas (0 = igual que antes, -1 = error). La primera vez, o si cambia el tamaño
+// o con `full`, es una sola zona con toda la imagen. `out` (BGRA, stride = ancho*4) es del differ y
+// vale hasta la siguiente llamada: el fotograma capturado se puede liberar ya.
+REMOTESOC_API int32_t remotesoc_differ_process(void* handle,
+    const uint8_t* bgra, int32_t width, int32_t height, int32_t stride, int32_t half, int32_t full,
+    RemoteSocRect* rects, int32_t max_rects,
+    const uint8_t** out, int32_t* out_width, int32_t* out_height);
+REMOTESOC_API void remotesoc_differ_destroy(void* handle);
 
 // --- Inyección de entrada ---
 

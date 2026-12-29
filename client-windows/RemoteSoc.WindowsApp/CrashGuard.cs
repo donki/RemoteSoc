@@ -1,4 +1,3 @@
-using System.Globalization;
 using RemoteSoc.Client;
 
 namespace RemoteSoc.WindowsApp;
@@ -41,12 +40,9 @@ internal static class CrashGuard
         if (Interlocked.Exchange(ref _showing, 1) == 1) return;
         try
         {
-            var es = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es";
             var log = Path.Combine(ClientConfig.AppDir, "logs");
-            var text = es
-                ? "Ha fallado algo que no se esperaba, pero RemoteSoc sigue abierto. Si se repite, vuelve a intentar lo que hacías o reinicia el programa; para avisar del fallo, envía el log que queda en:\n" + log
-                : "Something unexpected failed, but RemoteSoc is still open. If it happens again, try what you were doing once more or restart the program; to report it, send the log saved in:\n" + log;
-            UiHooks.Message(text, es ? "RemoteSoc: algo ha fallado" : "RemoteSoc: something went wrong", MessageBoxIcon.Warning);
+            UiHooks.Message(L.T("Ha fallado algo que no se esperaba, pero RemoteSoc sigue abierto. Si se repite, vuelve a intentar lo que hacías o reinicia el programa; para avisar del fallo, envía el log que queda en:") + "\n" + log,
+                L.T("RemoteSoc: algo ha fallado"), MessageBoxIcon.Warning);
         }
         catch (Exception ex)
         {

@@ -15,11 +15,11 @@ internal static class UiHooks
 {
     /// <summary>El cliente HTTP con el servidor de la configuracion.</summary>
     public static Func<ClientConfig, HttpClient> CreateHttp { get; set; } =
-        cfg => RemoteSocHttp.Create(cfg.Server, cfg.AcceptSelfSignedCerts);
+        cfg => RemoteSocHttp.Create(cfg.Server, cfg.AcceptSelfSignedCerts, accessKey: cfg.AccessKey, certSha256: cfg.ServerCertSha256);
 
     /// <summary>Un aviso con un boton.</summary>
     public static Action<string, string, MessageBoxIcon> Message { get; set; } =
-        (text, caption, icon) => MessageBox.Show(text, caption, MessageBoxButtons.OK, icon);
+        SocDialog.Notice;
 
     /// <summary>Se llama al enseñarse un dialogo propio (las pruebas lo contestan desde aqui).</summary>
     public static Action<Form>? DialogShown { get; set; }

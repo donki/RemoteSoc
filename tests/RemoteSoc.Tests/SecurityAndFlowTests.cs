@@ -1,0 +1,354 @@
+// =====================================================================================
+//  RemoteSoc — clave de acceso, freno por IP, caducidad de las sesiones de gestión, huellas de
+//  certificado, control de flujo de la imagen, varias direcciones de servidor, zonas de pantalla,
+//  textos en dos idiomas y ajustes.
+// =====================================================================================
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
+using RemoteSoc.Client;
+using RemoteSoc.Protocol;
+using RemoteSoc.WindowsApp;
+using RemoteSocServer;
+
+namespace RemoteSoc.Tests;
+
+public sealed class SecurityTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 29, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Sin_la_clave_de_acceso_el_API_no_contesta_y_acaba_frenando()
+    {
+        using var server = ServerHost.Create(new Dictionary<string, string?> { ["Server:AccessKey"] = "llave" });
+        using var http = server.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/")).StatusCode);
+        for (var i = 0; i < AttemptLimiter.MaxFailures; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/update/check")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await http.GetAsync("/api/update/check")).StatusCode);
+
+        http.DefaultRequestHeaders.Add(ApiHeaders.AccessKey, "llave");
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/api/update/check")).StatusCode);   // con la clave se sigue
+    }
+
+    [Fact]
+    public async Task Diez_contraseñas_de_gestion_malas_bloquean_tambien_la_buena()
+    {
+        using var server = ServerHost.Create();
+        using var http = server.CreateClient();
+        for (var i = 0; i < AttemptLimiter.MaxFailures; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await http.PostAsJsonAsync("/api/login", new LoginRequest(ServerHost.User, "no"))).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await http.PostAsJsonAsync("/api/login", new LoginRequest(ServerHost.User, ServerHost.Pass))).StatusCode);
+    }
+
+    [Fact]
+    public void El_freno_se_levanta_con_el_tiempo_o_con_un_acierto()
+    {
+        var clock = new ManualClock(T0);
+        var limiter = new AttemptLimiter(clock);
+        for (var i = 0; i < AttemptLimiter.MaxFailures; i++) { Assert.False(limiter.IsBlocked("1.2.3.4")); limiter.Failed("1.2.3.4"); }
+        Assert.True(limiter.IsBlocked("1.2.3.4"));
+        Assert.False(limiter.IsBlocked("4.3.2.1"));
+        clock.Advance(AttemptLimiter.Window);
+        Assert.False(limiter.IsBlocked("1.2.3.4"));
+        limiter.Failed("1.2.3.4");
+        Assert.False(limiter.IsBlocked("1.2.3.4"));   // empieza a contar de nuevo
+        for (var i = 0; i < AttemptLimiter.MaxFailures; i++) limiter.Failed(null);
+        Assert.True(limiter.IsBlocked(null));
+        limiter.Succeeded(null);
+        Assert.False(limiter.IsBlocked(null));
+    }
+
+    [Fact]
+    public void La_sesion_de_gestion_caduca_sin_uso_y_se_renueva_al_usarla()
+    {
+        var clock = new ManualClock(T0);
+        var store = new RegistryStore(clock, new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Api:User"] = "u", ["Api:Password"] = "p" }).Build());
+        var token = store.Login(new LoginRequest("u", "p"))!;
+        clock.Advance(RegistryStore.TokenLifetime - TimeSpan.FromMinutes(1));
+        Assert.True(store.IsApiTokenValid(token));
+        clock.Advance(RegistryStore.TokenLifetime - TimeSpan.FromMinutes(1));
+        Assert.True(store.IsApiTokenValid(token));
+        clock.Advance(RegistryStore.TokenLifetime + TimeSpan.FromMinutes(1));
+        Assert.False(store.IsApiTokenValid(token));
+        Assert.False(store.IsApiTokenValid(token));
+    }
+
+    [Fact]
+    public void Con_huella_solo_vale_ese_certificado()
+    {
+        using var dir = new TempDir();
+        using var good = SelfSignedCert.LoadOrCreate(dir.File("a.pfx"), "a");
+        using var other = SelfSignedCert.LoadOrCreate(dir.File("b.pfx"), "b");
+        var print = SelfSignedCert.Fingerprint(good);
+        Assert.Equal(64, print.Length);
+        Assert.True(SelfSignedCert.IsTrusted(good, string.Join(':', print.ToUpperInvariant().Chunk(2).Select(c => new string(c))), false, false));
+        Assert.False(SelfSignedCert.IsTrusted(other, print, true, true));
+        Assert.False(SelfSignedCert.IsTrusted(null, print, true, true));
+        Assert.True(SelfSignedCert.IsTrusted(other, "", true, false));
+        Assert.True(SelfSignedCert.IsTrusted(other, null, false, true));
+        Assert.False(SelfSignedCert.IsTrusted(other, null, false, false));
+    }
+
+    [Fact]
+    public void Las_claves_guardadas_van_cifradas_y_las_viejas_en_claro_se_leen()
+    {
+        var stored = SecretText.Seal("clave");
+        Assert.DoesNotContain("clave", stored);
+        Assert.Equal("clave", SecretText.Open(stored));
+        Assert.Equal("en claro", SecretText.Open("en claro"));
+        Assert.Equal("", SecretText.Open(null));
+        Assert.Equal("", SecretText.Seal(""));
+        Assert.Equal("", SecretText.Open("dpapi:esto no vale"));
+    }
+
+    [Fact]
+    public async Task La_clave_de_sesion_y_los_mensajes_nuevos_van_y_vuelven()
+    {
+        var ms = new MemoryStream();
+        var w = new SessionChannel(ms);
+        await w.SendAuthAsync("abc");
+        await w.SendVideoPatchAsync(new VideoPatch(64, 128, 192, 64, [1, 2, 3]));
+        await w.SendFrameEndAsync(41);
+        await w.SendFrameAckAsync(42);
+        await w.SendPingAsync(77);
+        await w.SendPongAsync([0, 0, 0, 0, 0, 0, 0, 9]);
+        ms.Position = 0;
+        var r = new SessionChannel(ms);
+        var auth = (await r.ReadAsync())!.Value;
+        Assert.True(SessionChannel.IsAuth(auth.Type, auth.Payload, "abc"));
+        Assert.False(SessionChannel.IsAuth(auth.Type, auth.Payload, "otra"));
+        Assert.False(SessionChannel.IsAuth(SessionMessageType.Input, auth.Payload, "abc"));
+        var patch = SessionChannel.ParseVideoPatch((await r.ReadAsync())!.Value.Payload);
+        Assert.Equal((64, 128, 192, 64), (patch.X, patch.Y, patch.Width, patch.Height));
+        Assert.Equal([1, 2, 3], patch.Encoded);
+        Assert.Equal(41, SessionChannel.ParseSequence((await r.ReadAsync())!.Value.Payload));
+        Assert.Equal(42, SessionChannel.ParseSequence((await r.ReadAsync())!.Value.Payload));
+        Assert.Equal(77, SessionChannel.ParsePong((await r.ReadAsync())!.Value.Payload));
+        Assert.Equal(9, SessionChannel.ParsePong((await r.ReadAsync())!.Value.Payload));
+    }
+
+    [Fact]
+    public async Task Un_fichero_cortado_no_se_da_por_bueno()
+    {
+        using var dir = new TempDir();
+        var received = new List<string>();
+        var failed = new List<string>();
+        using (var files = new FileTransfer(new SessionChannel(new MemoryStream()), dir.Path))
+        {
+            files.FileReceived += received.Add;
+            files.FileFailed += failed.Add;
+            files.OnOffer(1, "corto.bin", 10);
+            files.OnChunk(1, [1, 2, 3]);
+            files.OnEnd(1);
+            files.OnOffer(2, "bueno.bin", 3);
+            files.OnChunk(2, [1, 2, 3]);
+            files.OnEnd(2);
+            files.OnOffer(3, "a medias.bin", 100);
+            files.OnChunk(3, [1]);
+        }
+        Assert.Equal(["bueno.bin"], received.Select(Path.GetFileName));
+        Assert.Equal(["corto.bin", "a medias.bin"], failed.Select(Path.GetFileName));
+        Assert.Equal(["bueno.bin"], Directory.GetFiles(dir.Path).Select(Path.GetFileName));
+
+        var source = dir.File("origen.bin");
+        await File.WriteAllBytesAsync(source, new byte[150_000]);
+        var steps = new List<(long, long)>();
+        using var sender = new FileTransfer(new SessionChannel(new MemoryStream()), dir.Path);
+        await sender.SendFileAsync(source, default, (sent, total) => steps.Add((sent, total)));
+        Assert.Equal((150_000L, 150_000L), steps[^1]);
+        Assert.Equal(3, steps.Count);
+    }
+}
+
+public sealed class FlowTests
+{
+    [Fact]
+    public async Task No_deja_mas_de_tres_fotogramas_sin_acusar()
+    {
+        var flow = new FrameFlow();
+        for (var i = 0; i < FrameFlow.MaxInFlight; i++) flow.Sending();
+        var wait = flow.WaitForRoomAsync(default);
+        Assert.False(wait.IsCompleted);
+        flow.Acknowledged(99);   // uno que no existe todavía acusa todos los anteriores
+        await wait.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, flow.InFlight);
+        flow.Acknowledged(1);    // repetido: nada
+    }
+
+    [Fact]
+    public void Con_la_linea_lenta_baja_la_calidad_y_luego_la_recupera()
+    {
+        var now = TimeSpan.Zero;
+        var flow = new FrameFlow(() => now);
+        void Frame(int ms) { var s = flow.Sending(); now += TimeSpan.FromMilliseconds(ms); flow.Acknowledged(s); }
+        Assert.Equal(60, flow.Quality(60));
+        Frame(500);
+        Assert.Equal(50, flow.Quality(60));
+        for (var i = 0; i < 20; i++) Frame(500);
+        Assert.Equal(FrameFlow.MinQuality, flow.Quality(60));
+        Assert.Equal(15, flow.Quality(15));   // la que pidió el usuario no se sube
+        Frame(200);                            // ni bien ni mal: se queda
+        Assert.Equal(FrameFlow.MinQuality, flow.Quality(60));
+        for (var i = 0; i < 20; i++) Frame(30);
+        Assert.Equal(60, flow.Quality(60));
+    }
+
+    [Fact]
+    public void Direcciones_solo_https_y_sin_repetir()
+    {
+        Assert.Equal(["https://10.0.0.1:1/", "https://srv/"], ServerAddresses.Parse(" https://10.0.0.1:1; http://no ,https://srv https://srv basura").Select(u => u.ToString()));
+        Assert.Empty(ServerAddresses.Parse(null));
+    }
+
+    private sealed class Reachable(params string[] hosts) : HttpMessageHandler
+    {
+        public HashSet<string> Up { get; } = [.. hosts];
+        public List<string> Tried { get; } = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Tried.Add(request.RequestUri!.Host);
+            return Up.Contains(request.RequestUri.Host)
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request })
+                : throw new HttpRequestException(HttpRequestError.ConnectionError);
+        }
+    }
+
+    [Fact]
+    public async Task Pasa_de_una_direccion_a_otra_y_se_queda_con_la_que_contesta()
+    {
+        var net = new Reachable("b");
+        using var http = new HttpClient(new FailoverHandler([new Uri("https://a:1"), new Uri("https://b:2")], net)) { BaseAddress = new Uri("https://a:1") };
+        Assert.Equal("https://b:2/api/x?y=1", (await http.GetAsync("/api/x?y=1")).RequestMessage!.RequestUri!.ToString());
+        await http.GetAsync("/api/x");
+        Assert.Equal(["a", "b", "b"], net.Tried);
+        net.Up.Clear();
+        await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync("/"));
+        net.Up.Add("a");
+        await http.GetAsync("/");
+        Assert.Equal("a", net.Tried[^1]);
+    }
+
+    [Fact]
+    public void Solo_se_mandan_las_zonas_que_cambian()
+    {
+        const int w = 640, h = 400;
+        var image = new byte[w * h * 4];
+        var pin = GCHandle.Alloc(image, GCHandleType.Pinned);
+        var differ = NativeCore.DifferCreate();
+        try
+        {
+            var rects = new NativeCore.Rect[24];
+            int Process(int full = 0, int half = 0) => NativeCore.DifferProcess(differ, pin.AddrOfPinnedObject(), w, h, w * 4, half, full, rects, rects.Length, out _, out _, out _);
+            Assert.Equal(1, Process());
+            Assert.Equal((0, 0, w, h), (rects[0].X, rects[0].Y, rects[0].Width, rects[0].Height));   // la primera, entera
+            Assert.Equal(0, Process());
+            image[(100 * w + 200) * 4] = 255;
+            Assert.Equal(1, Process());
+            var z = rects[0];
+            Assert.InRange(200, z.X, z.X + z.Width - 1);
+            Assert.InRange(100, z.Y, z.Y + z.Height - 1);
+            Assert.True(z.Width <= 128 && z.Height <= 128, $"{z.Width}x{z.Height}");
+            Assert.Equal(1, Process(full: 1));
+            Assert.Equal(w, rects[0].Width);
+            Assert.Equal(1, Process(half: 1));                                                      // cambia el tamaño: entera
+            Assert.Equal((w / 2, h / 2), (rects[0].Width, rects[0].Height));
+        }
+        finally { NativeCore.DifferDestroy(differ); pin.Free(); }
+    }
+}
+
+[Collection("UiHooks")]
+public sealed class TextTests
+{
+    private static string Source => Path.Combine(EndToEndRelayTests.FindRepoRoot(AppContext.BaseDirectory), "client-windows", "RemoteSoc.WindowsApp");
+
+    [Fact]
+    public void Todos_los_textos_tienen_su_ingles()
+    {
+        var used = Directory.GetFiles(Source, "*.cs").SelectMany(f => Regex.Matches(File.ReadAllText(f), "L\\.T\\(\"((?:[^\"\\\\]|\\\\.)*)\"")).Select(m => Regex.Unescape(m.Groups[1].Value)).Distinct().ToList();
+        Assert.True(used.Count > 60, $"solo {used.Count} textos encontrados");
+        Assert.Empty(used.Where(t => !L.English.ContainsKey(t)));
+        string[] quality = ["Alta", "Media", "Baja", "Mínima"];
+        Assert.Empty(L.English.Keys.Except(used).Except(quality));   // ni traducciones de textos que ya no están
+        foreach (var (es, en) in L.English)
+            Assert.Equal(Regex.Matches(es, "\\{\\d\\}").Count, Regex.Matches(en, "\\{\\d\\}").Count);
+    }
+
+    [Fact]
+    public void Idioma_elegido_o_el_de_Windows()
+    {
+        try
+        {
+            L.Use("en");
+            Assert.Equal("Sent: x", L.T("Enviado: {0}", "x"));
+            Assert.Equal("sin traducir", L.T("sin traducir"));
+            L.Use("es");
+            Assert.Equal("Enviado: x", L.T("Enviado: {0}", "x"));
+            L.Use("");
+            Assert.Contains(L.Language, new[] { "es", "en" });
+        }
+        finally { L.Use("es"); }
+    }
+
+    [Fact]
+    public void Novedades_en_los_dos_idiomas_con_las_mismas_versiones_y_la_actual_primero()
+    {
+        var es = NewsDialog.Read("es");
+        var en = NewsDialog.Read("en");
+        Assert.Equal(NewsDialog.Versions, es.Count);
+        Assert.Equal(es.Select(v => v.Version), en.Select(v => v.Version));
+        Assert.Equal(es.Select(v => v.Notes.Count), en.Select(v => v.Notes.Count));
+        Assert.Equal(AppVersion.Current, es[0].Version);
+    }
+
+    [Fact]
+    public void Ajustes_se_guardan_y_no_admiten_una_direccion_mala()
+    {
+        var messages = new List<string>();
+        var (message, shown) = (UiHooks.Message, UiHooks.DialogShown);
+        UiHooks.Message = (t, _, _) => messages.Add(t);
+        try
+        {
+            L.Use("es");
+            Sta.Run(() =>
+            {
+                var cfg = new ClientConfig { Server = "https://a", ApiUser = "u", Alias = "Equipo" };
+                UiHooks.DialogShown = f =>
+                {
+                    var boxes = Sta.All<TextBox>(f).ToDictionary(b => b.AccessibleName!);
+                    var save = Sta.All<Button>(f).Single(b => b.Text == "Guardar");
+                    var server = boxes.Single(b => b.Key.StartsWith("Servidor", StringComparison.Ordinal)).Value;
+                    server.Text = "http://sin-cifrar";
+                    save.PerformClick();
+                    var later = new System.Windows.Forms.Timer { Interval = 100, Enabled = true };   // cuando el diálogo ya ha rechazado el cierre
+                    later.Tick += (_, _) =>
+                    {
+                        later.Dispose();
+                        Assert.True(f.Visible);
+                        server.Text = "https://a:1;https://b:2";
+                        boxes["Clave de acceso del servidor"].Text = "llave";
+                        boxes["Grupo"].Text = " Casa ";
+                        Sta.All<ComboBox>(f).Single().SelectedIndex = 2;
+                        save.PerformClick();
+                    };
+                };
+                Assert.True(SettingsDialog.Edit(cfg));
+                Assert.Equal(("https://a:1;https://b:2", "llave", "Casa", "en", "u", "Equipo"), (cfg.Server, cfg.AccessKey, cfg.Group, cfg.Language, cfg.ApiUser, cfg.Alias));
+                Assert.StartsWith("La dirección del servidor", Assert.Single(messages));
+                UiHooks.DialogShown = f => Sta.All<Button>(f).Single(b => b.Text == "Cancelar").PerformClick();
+                Assert.False(SettingsDialog.Edit(cfg));
+                UiHooks.DialogShown = f => Sta.All<Button>(f).Single(b => b.Text == "Aceptar").PerformClick();
+                NewsDialog.ShowIfNew(cfg);
+                Assert.Equal(AppVersion.Current, cfg.LastSeenVersion);
+                UiHooks.DialogShown = _ => Assert.Fail("ya vistas");
+                NewsDialog.ShowIfNew(cfg);
+            });
+        }
+        finally { (UiHooks.Message, UiHooks.DialogShown) = (message, shown); File.Delete(Path.Combine(ClientConfig.AppDir, "remotesoc-client-conf.json")); }
+    }
+}

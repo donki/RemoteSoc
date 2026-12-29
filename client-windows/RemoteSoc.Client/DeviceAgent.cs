@@ -13,7 +13,7 @@ public sealed class DeviceAgent(
     string deviceId,
     string alias,
     string connectionPassword,
-    string publicKey)
+    string certFingerprint)
 {
     public TimeSpan HeartbeatInterval { get; init; } = TimeSpan.FromSeconds(20);
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(2);
@@ -47,7 +47,7 @@ public sealed class DeviceAgent(
             {
                 if (!registered)
                 {
-                    await api.RegisterAsync(deviceId, alias, connectionPassword, publicKey, Group, Kind, ct);
+                    await api.RegisterAsync(deviceId, alias, connectionPassword, certFingerprint, Group, Kind, ct);
                     registered = true;
                     nextHeartbeat = DateTimeOffset.UtcNow + HeartbeatInterval;
                     ConnectivityChanged?.Invoke(true);

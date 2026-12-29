@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace RemoteSoc.WindowsApp;
@@ -16,7 +18,13 @@ public static class ClientRole
 /// </summary>
 public sealed class ClientConfig
 {
-    public string Server { get; set; } = "https://127.0.0.1:21114";
+    /// <summary>Dirección del servidor; varias separadas por «;» (la de la VPN y la de Internet):
+    /// se usa la primera que conteste y, si se corta, se pasa a la siguiente.</summary>
+    public string Server { get; set; } = "";
+    /// <summary>Clave que pide el servidor a todos los clientes (Server:AccessKey).</summary>
+    public string AccessKey { get; set; } = "";
+    /// <summary>Huella SHA-256 del certificado del servidor: con ella solo se acepta ese certificado.</summary>
+    public string ServerCertSha256 { get; set; } = "";
     public string ApiUser { get; set; } = "";
     public string ApiPassword { get; set; } = "";
     public string DeviceId { get; set; } = "";
@@ -57,6 +65,12 @@ public sealed class ClientConfig
     /// <summary>Arrancar automáticamente con Windows (al iniciar sesión). Activo por defecto.</summary>
     public bool AutoStart { get; set; } = true;
 
+    /// <summary>"es", "en" o vacío (el de Windows).</summary>
+    public string Language { get; set; } = "";
+
+    /// <summary>Última versión cuyas novedades se han enseñado.</summary>
+    public string LastSeenVersion { get; set; } = "";
+
     /// <summary>true si el rol es gestor (comparación insensible a mayúsculas; cualquier valor no
     /// reconocido como "Remote" se trata como gestor por seguridad de compatibilidad).</summary>
     public bool IsManager => !string.Equals(Role, ClientRole.Remote, StringComparison.OrdinalIgnoreCase);
@@ -70,9 +84,13 @@ public sealed class ClientConfig
     public static string AppDir =>
         Path.GetDirectoryName(Environment.ProcessPath) is { Length: > 0 } d ? d : AppContext.BaseDirectory;
 
+    private const string FileName = "remotesoc-client-conf.json";
+
     public static ClientConfig Load()
     {
-        var path = Path.Combine(AppDir, "remotesoc-client-conf.json");
+        var path = Path.Combine(AppDir, FileName);
+        // Configuración de cuando el programa se llamaba RSoc: se lee una vez y se guarda con el nombre nuevo.
+        if (!File.Exists(path)) path = Path.Combine(AppDir, "rsoc-client-conf.json");
         ClientConfig cfg;
         try
         {
@@ -82,6 +100,9 @@ public sealed class ClientConfig
                 : new();
         }
         catch { cfg = new(); }
+        cfg.ApiPassword = SecretText.Open(cfg.ApiPassword);
+        cfg.ConnectionPassword = SecretText.Open(cfg.ConnectionPassword);
+        cfg.AccessKey = SecretText.Open(cfg.AccessKey);
 
         // Overrides por entorno (útil para lanzar varias instancias de demo en una máquina).
         cfg.Server = Env("REMOTESOC_SERVER") ?? cfg.Server;
@@ -110,9 +131,36 @@ public sealed class ClientConfig
     {
         try
         {
-            var path = Path.Combine(AppDir, "remotesoc-client-conf.json");
-            File.WriteAllText(path, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            var stored = (ClientConfig)MemberwiseClone();
+            stored.ApiPassword = SecretText.Seal(ApiPassword);
+            stored.ConnectionPassword = SecretText.Seal(ConnectionPassword);
+            stored.AccessKey = SecretText.Seal(AccessKey);
+            File.WriteAllText(Path.Combine(AppDir, FileName), JsonSerializer.Serialize(stored, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { /* ignorar errores de escritura */ }
+    }
+}
+
+/// <summary>
+/// Claves de la configuración cifradas con la cuenta de Windows (DPAPI): otro usuario, u otro equipo al
+/// que se copie el fichero, no las puede leer. En claro solo están en un paquete recién preparado,
+/// hasta que el cliente guarda por primera vez.
+/// </summary>
+internal static class SecretText
+{
+    private const string Prefix = "dpapi:";
+
+    public static string Seal(string value) => value.Length == 0 ? "" : Prefix + Convert.ToBase64String(
+        ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+
+    public static string Open(string? stored)
+    {
+        if (stored is null || !stored.StartsWith(Prefix, StringComparison.Ordinal)) return stored ?? "";
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(stored[Prefix.Length..]), null, DataProtectionScope.CurrentUser)); }
+        catch (Exception ex) when (ex is CryptographicException or FormatException)
+        {
+            Client.FileLog.Warn("Una clave de la configuración es de otra cuenta de Windows: hay que volver a escribirla", ex);
+            return "";
+        }
     }
 }

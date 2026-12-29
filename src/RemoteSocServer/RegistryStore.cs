@@ -25,7 +25,7 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
 
     private readonly ConcurrentDictionary<string, DeviceRecord> _devices = new();
     private readonly ConcurrentDictionary<string, SessionTicket> _pendingByDevice = new();
-    private readonly ConcurrentDictionary<string, byte> _apiTokens = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _apiTokens = new(); // token -> caducidad
     // Grupos reasignados por un gestor. Tienen prioridad sobre el grupo que el equipo declara al
     // registrarse, y sobreviven a los re-registros (el equipo no puede "recuperar" su grupo solo).
     private readonly ConcurrentDictionary<string, string> _groupOverride = new();
@@ -33,7 +33,12 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
     public TimeSpan PeerTimeout { get; } =
         TimeSpan.FromSeconds(config.GetValue("Server:PeerTimeoutSecs", 300));
 
-    private string RelayHost => config["Relay:Host"] ?? "127.0.0.1";
+    /// <summary>Un token sin usar caduca a este tiempo; cada uso lo renueva.</summary>
+    public static readonly TimeSpan TokenLifetime = TimeSpan.FromHours(12);
+
+    // Vacío = que cada extremo use la misma dirección por la que llega al API. Así el mismo servidor
+    // sirve a la vez por la VPN (IP de LAN) y por Internet (IP pública).
+    private string RelayHost => config["Relay:Host"] ?? "";
     private int RelayPort => config.GetValue("Relay:Port", 21117);
 
     // --- API de gestión ---
@@ -44,15 +49,27 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
         var pass = config["Api:Password"];
         // Sin credenciales configuradas no se permite ningún login (no hay usuario/clave por defecto).
         if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass)) return null;
-        if (req.User != user || req.Password != pass) return null;
+        if (!SameText(req.User, user) | !SameText(req.Password, pass)) return null;
 
         var token = RandomToken(24);
-        _apiTokens[token] = 1;
+        var now = clock.GetUtcNow();
+        foreach (var old in _apiTokens.Where(t => t.Value < now)) _apiTokens.TryRemove(old.Key, out _);
+        _apiTokens[token] = now + TokenLifetime;
         return token;
     }
 
-    public bool IsApiTokenValid(string? token) =>
-        !string.IsNullOrEmpty(token) && _apiTokens.ContainsKey(token);
+    public bool IsApiTokenValid(string? token)
+    {
+        if (string.IsNullOrEmpty(token) || !_apiTokens.TryGetValue(token, out var expires)) return false;
+        var now = clock.GetUtcNow();
+        if (expires < now) { _apiTokens.TryRemove(token, out _); return false; }
+        _apiTokens[token] = now + TokenLifetime;
+        return true;
+    }
+
+    /// <summary>La clave de acceso es correcta, o el servidor no pide ninguna.</summary>
+    public bool IsAccessKeyValid(string? key) =>
+        config["Server:AccessKey"] is not { Length: > 0 } expected || SameText(key, expected);
 
     // --- Dispositivos ---
 
@@ -112,18 +129,20 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
     public SessionTicket? CreateSession(CreateSessionRequest req)
     {
         if (!_devices.TryGetValue(req.ToDeviceId, out var target)) return null;
-        if (HashPassword(req.ConnectionPassword) != target.ConnectionPasswordHash) return null;
+        if (!SameText(HashPassword(req.ConnectionPassword), target.ConnectionPasswordHash)) return null;
 
         var sessionId = RandomToken(12);
         var relayTokenHex = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(RelayProtocol.TokenSize));
 
+        var sessionKey = RandomToken(32);
         _pendingByDevice[req.ToDeviceId] = new SessionTicket(
             sessionId, RelayHost, RelayPort, relayTokenHex, RelayProtocol.Role.Agent.ToString(),
-            Peer: req.FromDeviceId); // el agente sabrá quién le controla
+            Peer: req.FromDeviceId, // el agente sabrá quién le controla
+            SessionKey: sessionKey);
 
         return new SessionTicket(
             sessionId, RelayHost, RelayPort, relayTokenHex, RelayProtocol.Role.Controller.ToString(),
-            Peer: req.ToDeviceId);
+            Peer: req.ToDeviceId, SessionKey: sessionKey, PeerCertSha256: target.PublicKey);
     }
 
     /// <summary>El agente sondea su billete pendiente (y lo consume).</summary>
@@ -134,6 +153,11 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
 
     public static string HashPassword(string password) =>
         Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(password)));
+
+    // Comparación en tiempo constante: no deja adivinar una clave midiendo lo que tarda.
+    private static bool SameText(string? a, string? b) => CryptographicOperations.FixedTimeEquals(
+        SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(a ?? "")),
+        SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(b ?? "")));
 
     private static string RandomToken(int bytes) =>
         Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(bytes));

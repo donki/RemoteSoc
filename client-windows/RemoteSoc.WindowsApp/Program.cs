@@ -20,13 +20,17 @@ internal static class Program
         CloseOtherInstances();
 
         ApplicationConfiguration.Initialize();
+        Application.SetColorMode(SystemColorMode.System); // barra de título y controles del sistema, claros u oscuros
         var cfg = ClientConfig.Load();
+        L.Use(cfg.Language);
+        cfg.Save(); // las claves de un paquete recién preparado quedan cifradas ya
 
         // El rol se decide, por este orden de prioridad:
         //   1) El nombre del ejecutable (RemoteSocRemoto.exe / RemoteSocGestor.exe): así un mismo publish
         //      ofrece los dos roles como binarios distintos junto a los mismos DLL.
         //   2) La config (remotesoc-client-conf.json / REMOTESOC_ROLE) si el nombre no lo indica.
         cfg.Role = ResolveRole(cfg);
+        if (ServerAddresses.Parse(cfg.Server).Count == 0 && !SettingsDialog.Edit(cfg)) return; // sin servidor no hay nada que hacer
         FileLog.Info($"Rol={cfg.Role} · alias='{cfg.Alias}' · deviceId='{cfg.DeviceId}' · grupo='{cfg.Group}' · servidor='{cfg.Server}'");
 
         // El gestor ve y controla todos los equipos; el remoto solo se ofrece para ser controlado

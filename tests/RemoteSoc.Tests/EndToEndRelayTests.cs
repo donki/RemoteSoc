@@ -1,4 +1,4 @@
-﻿// =====================================================================================
+// =====================================================================================
 //  RemoteSoc — Suite de tests: EndToEndRelayTests
 // -------------------------------------------------------------------------------------
 //  QUÉ SE PRUEBA
@@ -140,6 +140,67 @@ public sealed class EndToEndRelayTests
         Assert.Equal(toCtrl, await ReadExactlyAsync(ctrlStream, toCtrl.Length));
     }
 
+    /// <summary>
+    /// La sesión de verdad, de un extremo a otro por el relay: captura de esta pantalla, imagen, cambio
+    /// de calidad, respuesta, portapapeles y un fichero en cada sentido. No inyecta teclado ni ratón.
+    /// </summary>
+    [RelayFact]
+    public async Task Sesion_completa_por_el_relay()
+    {
+        int port = GetFreeTcpPort();
+        using var relay = StartRelay(port);
+        using var stopRelay = new KillOnDispose(relay);
+        await WaitForTcpAsync(port, TimeSpan.FromSeconds(10));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(RelayProtocol.TokenSize));
+        SessionTicket Ticket(string role) => new("s", "127.0.0.1", port, token, role, "otro", "clave", RemoteSoc.Client.AgentIdentity.Fingerprint);
+        using var agentSide = await RemoteSoc.Client.RelayConnection.OpenAsync(Ticket("Agent"), stop.Token);
+        using var viewerSide = await RemoteSoc.Client.RelayConnection.OpenAsync(Ticket("Controller"), stop.Token);
+
+        var host = new RemoteSoc.Client.SessionHost { SessionKey = "clave" };
+        var viewer = new RemoteSoc.Client.SessionViewer { SessionKey = "clave", PeerCertSha256 = RemoteSoc.Client.AgentIdentity.Fingerprint, AcceptSelfSigned = false };
+        var size = new TaskCompletionSource<(int, int)>();
+        var clipHost = new TaskCompletionSource<string>();
+        var clipViewer = new TaskCompletionSource<string>();
+        var fileHost = new TaskCompletionSource<string>();
+        var fileViewer = new TaskCompletionSource<string>();
+        viewer.FrameReceived += (w, h, _, _) => size.TrySetResult((w, h));
+        host.ClipboardReceived += t => clipHost.TrySetResult(t);
+        viewer.ClipboardReceived += t => clipViewer.TrySetResult(t);
+        host.FileReceived += p => fileHost.TrySetResult(p);
+        viewer.FileReceived += p => fileViewer.TrySetResult(p);
+        var running = Task.WhenAll(Task.Run(() => host.RunAsync(agentSide.Stream, stop.Token)), Task.Run(() => viewer.RunAsync(viewerSide.Stream, stop.Token)));
+
+        using var dir = new TempDir();
+        var source = dir.File("remotesoc prueba ñ.bin");
+        var content = System.Security.Cryptography.RandomNumberGenerator.GetBytes(3_000_000);
+        await File.WriteAllBytesAsync(source, content);
+        try
+        {
+            var (w, h) = await size.Task.WaitAsync(stop.Token);
+            Assert.True(w > 100 && h > 100);
+            await viewer.SendPingAsync();
+            await viewer.SendSetQualityAsync(35, grayscale: true);
+            await viewer.SendClipboardAsync("hacia el equipo");
+            await host.SendClipboardAsync("hacia el gestor");
+            Assert.Equal("hacia el equipo", await clipHost.Task.WaitAsync(stop.Token));
+            Assert.Equal("hacia el gestor", await clipViewer.Task.WaitAsync(stop.Token));
+            await Task.WhenAll(viewer.SendFileAsync(source), host.SendFileAsync(source));
+            foreach (var arrived in new[] { await fileHost.Task.WaitAsync(stop.Token), await fileViewer.Task.WaitAsync(stop.Token) })
+            {
+                Assert.Equal(content, await File.ReadAllBytesAsync(arrived));
+                File.Delete(arrived);
+            }
+            while (viewer.LatencyMs < 0) await Task.Delay(20, stop.Token);
+            Assert.True(viewer.TotalFrames >= 1);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            try { await running; } catch (Exception) { /* el corte deja a cada lado con su error */ }
+        }
+    }
+
     // --- helpers ---
 
     private static async Task<TcpClient> ConnectAndHandshakeAsync(
@@ -181,7 +242,7 @@ public sealed class EndToEndRelayTests
         return p;
     }
 
-    private static string FindRepoRoot(string start)
+    internal static string FindRepoRoot(string start)
     {
         var dir = new DirectoryInfo(start);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "RemoteSoc.slnx")))

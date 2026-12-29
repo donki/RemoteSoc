@@ -12,8 +12,6 @@ namespace RemoteSoc.WindowsApp;
 /// </summary>
 public sealed class ViewerForm : ChromeForm
 {
-    private static readonly Color CanvasBg = Color.FromArgb(24, 26, 32);
-
     private readonly RelayConnection _relay;
     private readonly SessionViewer _viewer;
     private readonly CancellationTokenSource _cts = new();
@@ -38,30 +36,32 @@ public sealed class ViewerForm : ChromeForm
 
     private Label _net = null!;          // indicador de red (KB/s y fps)
     private readonly System.Windows.Forms.Timer _netTimer = new() { Interval = 1000 };
+    private int _paintPending;
+    private readonly HashSet<int> _keysDown = [];
     private long _lastBytes;
     private int _lastFrames;
 
-    public ViewerForm(RelayConnection relay, string title, bool acceptSelfSigned = true)
+    public ViewerForm(RelayConnection relay, string title, SessionTicket ticket, bool acceptSelfSigned = true)
     {
         _relay = relay;
-        _viewer = new SessionViewer { AcceptSelfSigned = acceptSelfSigned };
-        TitleText = $"RemoteSoc — {title}";
+        _viewer = new SessionViewer { AcceptSelfSigned = acceptSelfSigned, SessionKey = ticket.SessionKey, PeerCertSha256 = ticket.PeerCertSha256 };
+        SetTitle($"RemoteSoc: {title}", title);
         Width = 1180;
         Height = 760;
 
         _state = AddCaptionStatus();
-        SetState("● Conectando…", Color.FromArgb(210, 224, 255));
+        SetState(L.T("● Conectando…"), Theme.HeaderMuted);
         _net = AddCaptionStatus();
-        _net.ForeColor = Color.FromArgb(210, 224, 255);
-        AddCaptionButton("Enviar archivo…", async (_, _) => await SendFileDialogAsync());
-        _qualityBtn = AddCaptionButton("Calidad ▾", (_, _) => ShowQualityMenu());
-        _monitorBtn = AddCaptionButton("🖥 Pantalla", (_, _) => ShowMonitorMenu());
+        _net.ForeColor = Theme.HeaderMuted;
+        AddCaptionButton(Glyphs.SendFile, L.T("Enviar archivo"), async (_, _) => await SendFileDialogAsync(), "SendFile");
+        _qualityBtn = AddCaptionButton(SocMenu.GlyphQuality, L.T("Calidad de la imagen"), (_, _) => ShowQualityMenu(), "Quality");
+        _monitorBtn = AddCaptionButton(SocMenu.GlyphMonitor, L.T("Elegir pantalla"), (_, _) => ShowMonitorMenu(), "Monitor");
         _monitorBtn.Visible = false; // solo si el remoto reporta más de una pantalla
         EnableFullscreenButton();
 
         _netTimer.Tick += (_, _) => UpdateNetStats();
 
-        _canvas = new Canvas(this) { Dock = DockStyle.Fill, BackColor = CanvasBg };
+        _canvas = new Canvas(this) { Dock = DockStyle.Fill, BackColor = Theme.Canvas };
         Controls.Add(_canvas);
 
         AllowDrop = true;
@@ -72,19 +72,27 @@ public sealed class ViewerForm : ChromeForm
         _viewer.ConfigReceived += (w, h) =>
         {
             _remoteW = w; _remoteH = h;
-            SetState("● Conectado", Color.FromArgb(190, 255, 214));
+            SetState(L.T("● Conectado"), Theme.HeaderGood);
         };
         _viewer.FrameReceived += OnFrameReceived;
+        _viewer.PatchReceived += OnPatchReceived;
+        _viewer.FrameCompleted += OnFrameCompleted;
         _viewer.MonitorInfoReceived += OnMonitorInfo;
-        _viewer.FileReceived += p => SetState($"● Archivo recibido: {Path.GetFileName(p)}", Color.FromArgb(190, 255, 214));
+        _viewer.FileReceived += p => SetState(L.T("● Archivo recibido: {0}", Path.GetFileName(p)), Theme.HeaderGood);
 
         _canvas.MouseMove += (_, e) => Send(MouseMoveMsg(e.Location));
         _canvas.MouseDown += (_, e) => Send(Button(e, down: true));
         _canvas.MouseUp += (_, e) => Send(Button(e, down: false));
         _canvas.MouseWheel += (_, e) => Send(new InputMessage((int)NativeCore.InputKind.Wheel, 0, 0, 0, 0, e.Delta));
         KeyPreview = true;
-        KeyDown += (_, e) => { Send(Key(e, down: true)); e.Handled = true; };
-        KeyUp += (_, e) => { Send(Key(e, down: false)); e.Handled = true; };
+        KeyDown += (_, e) => { _keysDown.Add(e.KeyValue); Send(Key(e, down: true)); e.Handled = e.SuppressKeyPress = true; };
+        KeyUp += (_, e) => { _keysDown.Remove(e.KeyValue); Send(Key(e, down: false)); e.Handled = true; };
+        // Al salir de la ventana con una tecla pulsada (Alt+Tab), se suelta también en el remoto.
+        Deactivate += (_, _) =>
+        {
+            foreach (var key in _keysDown) Send(new InputMessage((int)NativeCore.InputKind.Key, 0, 0, key, 0, 0));
+            _keysDown.Clear();
+        };
 
         _clip = new ClipboardBridge(this);
         _clip.LocalTextCopied += t => _ = _viewer.SendClipboardAsync(t, _cts.Token);
@@ -94,22 +102,25 @@ public sealed class ViewerForm : ChromeForm
         FormClosing += (_, _) => { _closing = true; _netTimer.Stop(); _cts.Cancel(); _clip?.Dispose(); _relay.Dispose(); };
     }
 
+    // Tabulador, flechas, Intro y Esc van al equipo remoto, no a mover el foco por esta ventana.
+    protected override bool ProcessDialogKey(Keys keyData) => false;
+
     private async Task RunAsync()
     {
         // No marcamos "Conectado" hasta el primer frame de config: si el remoto tiene la
         // confirmación activada, hasta que su usuario autorice no llega vídeo. Así queda claro
         // que la autorización ocurre en el equipo controlado (destino), no aquí (origen).
-        SetState("● Esperando autorización del remoto…", Color.FromArgb(255, 226, 184));
+        SetState(L.T("● Esperando al equipo remoto…"), Theme.HeaderWarning);
         try
         {
             await Task.Run(() => _viewer.RunAsync(_relay.Stream, _cts.Token));
             // El bucle terminó solo = el extremo remoto cerró la sesión.
-            if (!_closing) SetState("● La sesión se canceló (remoto)", Color.FromArgb(255, 226, 184));
+            if (!_closing) SetState(L.T("● El equipo remoto cerró la sesión"), Theme.HeaderWarning);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (!_closing)
         {
-            SetState($"● La sesión se canceló (remoto): {ex.Message}", Color.FromArgb(255, 196, 196));
+            SetState(L.T("● La sesión se ha cortado"), Theme.HeaderBad);
         }
         catch (Exception) { /* cierre local en curso */ }
     }
@@ -120,7 +131,6 @@ public sealed class ViewerForm : ChromeForm
         {
             _monitorCount = Math.Max(1, count);
             _currentMonitor = Math.Clamp(current, 0, _monitorCount - 1);
-            _monitorBtn.Text = $"🖥 Pantalla {_currentMonitor + 1}/{_monitorCount}";
             _monitorBtn.Visible = _monitorCount > 1;
         }
         if (IsHandleCreated) BeginInvoke(Apply); else Apply();
@@ -133,7 +143,7 @@ public sealed class ViewerForm : ChromeForm
         for (int i = 0; i < _monitorCount; i++)
         {
             int idx = i;
-            var item = SocMenu.Item($"Pantalla {i + 1}", SocMenu.GlyphMonitor);
+            var item = SocMenu.Item(L.T("Pantalla {0}", i + 1), SocMenu.GlyphMonitor);
             item.Checked = i == _currentMonitor;
             item.Click += (_, _) => _ = _viewer.SendSelectMonitorAsync(idx, _cts.Token);
             menu.Items.Add(item);
@@ -146,13 +156,13 @@ public sealed class ViewerForm : ChromeForm
         var menu = SocMenu.Create();   // aspecto común de las apps sOC (General 6.14)
         foreach (var (label, q) in QualityLevels)
         {
-            var item = SocMenu.Item($"{label} ({q})", SocMenu.GlyphQuality);
+            var item = SocMenu.Item(L.T(label), SocMenu.GlyphQuality);
             item.Checked = q == _quality;
             item.Click += (_, _) => { _quality = q; ApplyQuality(); };
             menu.Items.Add(item);
         }
         menu.Items.Add(SocMenu.Separator());
-        var bw = SocMenu.Item("Blanco y negro", SocMenu.GlyphGrayscale);
+        var bw = SocMenu.Item(L.T("Blanco y negro"), SocMenu.GlyphGrayscale);
         bw.Checked = _grayscale;
         bw.Click += (_, _) => { _grayscale = !_grayscale; ApplyQuality(); };
         menu.Items.Add(bw);
@@ -161,8 +171,6 @@ public sealed class ViewerForm : ChromeForm
 
     private void ApplyQuality()
     {
-        var lvl = Array.Find(QualityLevels, x => x.Q == _quality).Label ?? _quality.ToString();
-        _qualityBtn.Text = _grayscale ? $"Calidad: {lvl} B/N ▾" : $"Calidad: {lvl} ▾";
         _ = _viewer.SendSetQualityAsync(_quality, _grayscale, _cts.Token);
     }
 
@@ -176,11 +184,11 @@ public sealed class ViewerForm : ChromeForm
         _lastBytes = bytes;
         _lastFrames = frames;
 
-        Color c = fps >= 10 ? Color.FromArgb(190, 255, 214)   // buena
-                : fps >= 4 ? Color.FromArgb(255, 226, 184)     // regular
-                : Color.FromArgb(255, 196, 196);               // pobre
-        _net.ForeColor = c;
-        _net.Text = $"⬇ {kbps:F0} KB/s · {fps} fps";
+        // El color va por la respuesta, no por los fps: con la pantalla quieta no llega ninguno y va bien.
+        int ms = _viewer.LatencyMs;
+        _ = _viewer.SendPingAsync(_cts.Token);
+        _net.ForeColor = ms < 0 ? Theme.HeaderMuted : ms < 150 ? Theme.HeaderGood : ms < 400 ? Theme.HeaderWarning : Theme.HeaderBad;
+        _net.Text = ms < 0 ? "" : $"{ms} ms · {kbps:F0} KB/s · {fps} fps";
     }
 
     private void SetState(string text, Color color)
@@ -191,7 +199,7 @@ public sealed class ViewerForm : ChromeForm
 
     private async Task SendFileDialogAsync()
     {
-        using var dlg = new OpenFileDialog { Title = "Enviar archivo al equipo remoto", Multiselect = true };
+        using var dlg = new OpenFileDialog { Title = L.T("Enviar archivo al equipo remoto"), Multiselect = true };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         foreach (var f in dlg.FileNames) await SendOneAsync(f);
     }
@@ -206,11 +214,18 @@ public sealed class ViewerForm : ChromeForm
     {
         try
         {
-            SetState($"● Enviando {Path.GetFileName(path)}…", Color.FromArgb(210, 224, 255));
-            await _viewer.SendFileAsync(path, _cts.Token);
-            SetState($"● Enviado: {Path.GetFileName(path)}", Color.FromArgb(190, 255, 214));
+            var name = Path.GetFileName(path);
+            int shown = -1;
+            await Task.Run(() => _viewer.SendFileAsync(path, _cts.Token, (sent, total) =>
+            {
+                int percent = total == 0 ? 100 : (int)(sent * 100 / total);
+                if (percent == shown) return;
+                shown = percent;
+                SetState(L.T("● Enviando {0}: {1} %", name, percent), Theme.HeaderMuted);
+            }));
+            SetState(L.T("● Enviado: {0}", name), Theme.HeaderGood);
         }
-        catch (Exception ex) { SetState($"● Error envío: {ex.Message}", Color.FromArgb(255, 196, 196)); }
+        catch (Exception ex) { FileLog.Error($"No se pudo enviar '{path}'", ex); SetState(L.T("● No se pudo enviar {0}", Path.GetFileName(path)), Theme.HeaderBad); }
     }
 
     private void OnFrameReceived(int w, int h, int stride, byte[] bgra)
@@ -232,7 +247,29 @@ public sealed class ViewerForm : ChromeForm
             }
             finally { _bitmap.UnlockBits(data); }
         }
-        if (IsHandleCreated) BeginInvoke(_canvas.Invalidate);
+    }
+
+    // Una zona cambiada: se copia sobre la imagen que ya hay.
+    private void OnPatchReceived(Rectangle zone, int stride, byte[] bgra)
+    {
+        lock (_lock)
+        {
+            if (_bitmap is null || zone.X < 0 || zone.Y < 0 || zone.Right > _bitmap.Width || zone.Bottom > _bitmap.Height) return;
+            var data = _bitmap.LockBits(zone, ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            try
+            {
+                for (int y = 0; y < zone.Height; y++)
+                    Marshal.Copy(bgra, y * stride, IntPtr.Add(data.Scan0, y * data.Stride), zone.Width * 4);
+            }
+            finally { _bitmap.UnlockBits(data); }
+        }
+    }
+
+    private void OnFrameCompleted()
+    {
+        // Si ya hay un repintado pendiente, sale con esta imagen también.
+        if (Interlocked.Exchange(ref _paintPending, 1) == 0 && IsHandleCreated)
+            BeginInvoke(() => { Interlocked.Exchange(ref _paintPending, 0); _canvas.Invalidate(); });
     }
 
     private Rectangle FitRect(Size area)
@@ -248,7 +285,7 @@ public sealed class ViewerForm : ChromeForm
     {
         lock (_lock)
         {
-            using var back = new SolidBrush(CanvasBg);
+            using var back = new SolidBrush(Theme.Canvas);
             g.FillRectangle(back, new Rectangle(Point.Empty, area));
             if (_bitmap is not null)
             {

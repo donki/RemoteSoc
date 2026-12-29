@@ -2,6 +2,13 @@ namespace RemoteSoc.Protocol;
 
 // DTOs del plano de control (cliente <-> RemoteSocServer), serializados como JSON.
 
+/// <summary>Cabeceras propias del API.</summary>
+public static class ApiHeaders
+{
+    /// <summary>Clave de acceso del servidor: sin ella no contesta ninguna ruta /api (Server:AccessKey).</summary>
+    public const string AccessKey = "X-RemoteSoc-Key";
+}
+
 /// <summary>Login del API de gestión (ver lista de dispositivos, crear sesiones).</summary>
 public record LoginRequest(string User, string Password);
 
@@ -65,7 +72,9 @@ public record SessionTicket(
     int RelayPort,
     string RelayTokenHex,
     string Role,
-    string Peer = ""); // id del otro extremo (para el agente, quién le controla)
+    string Peer = "",            // id del otro extremo (para el agente, quién le controla)
+    string SessionKey = "",      // secreto que el controlador presenta al agente ya dentro del TLS
+    string PeerCertSha256 = ""); // huella del certificado del agente (la comprueba el controlador)
 
 /// <summary>
 /// Respuesta del servidor a la consulta de actualización (GET /api/update/check). El cliente

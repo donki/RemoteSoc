@@ -58,10 +58,10 @@ internal static class SocMenu
     public static ContextMenuStrip ForText(TextBoxBase box)
     {
         var menu = Create();
-        var cut = Item("Cortar", GlyphCut, (_, _) => { Copy(box); if (!box.ReadOnly) box.SelectedText = ""; });
-        var copy = Item("Copiar", GlyphCopy, (_, _) => Copy(box));
-        var paste = Item("Pegar", GlyphPaste, (_, _) => { if (UiHooks.ReadClipboard() is { } text) box.SelectedText = text; });
-        var all = Item("Seleccionar todo", GlyphSelectAll, (_, _) => box.SelectAll());
+        var cut = Item(L.T("Cortar"), GlyphCut, (_, _) => { Copy(box); if (!box.ReadOnly) box.SelectedText = ""; });
+        var copy = Item(L.T("Copiar"), GlyphCopy, (_, _) => Copy(box));
+        var paste = Item(L.T("Pegar"), GlyphPaste, (_, _) => { if (UiHooks.ReadClipboard() is { } text) box.SelectedText = text; });
+        var all = Item(L.T("Seleccionar todo"), GlyphSelectAll, (_, _) => box.SelectAll());
         menu.Items.AddRange([cut, copy, paste, Separator(), all]);
         menu.Opening += (_, _) =>
         {
@@ -188,8 +188,7 @@ internal sealed class SocMenuItem : ToolStripMenuItem
 
 /// <summary>
 /// Colores del menú con los nombres de recurso de ScreenShare (CardBackground, Separator,
-/// SelectionSurface, TextPrimary, PrimaryText, Danger), en claro u oscuro según el tema de Windows,
-/// porque RemoteSoc no tiene tema propio.
+/// SelectionSurface, TextPrimary, PrimaryText, Danger), en claro u oscuro según el tema de Windows.
 /// </summary>
 internal sealed record SocMenuPalette(Color Card, Color Separator, Color Selection, Color Text, Color Accent, Color Danger)
 {
@@ -208,7 +207,7 @@ internal sealed record SocMenuPalette(Color Card, Color Separator, Color Selecti
     private static Color Hex(int rgb) => Color.FromArgb(0xFF, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
 
     // Segoe Fluent Icons (Windows 11) y, si no está, Segoe MDL2 Assets (Windows 10).
-    private static string IconFamily()
+    internal static string IconFamily()
     {
         try
         {
@@ -219,7 +218,7 @@ internal sealed record SocMenuPalette(Color Card, Color Separator, Color Selecti
         return "Segoe MDL2 Assets";
     }
 
-    private static bool WindowsUsesDarkMode()
+    internal static bool WindowsUsesDarkMode()
     {
         try
         {

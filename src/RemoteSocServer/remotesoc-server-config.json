@@ -8,14 +8,16 @@
   },
 
   "Relay": {
-    "_comment": "Host/puerto del relay que se entrega a los clientes. En despliegue real, Host = IP pública o DNS del servidor alcanzable por los clientes (no una IP de LAN privada).",
-    "Host": "127.0.0.1",
+    "_comment": "Puerto del relay y, si hace falta, su dirección. Host vacío = cada cliente usa la misma dirección con la que llega al API (sirve a la vez por VPN y por Internet).",
+    "Host": "",
     "Port": 21117
   },
 
   "Server": {
     "ApiHost": "0.0.0.0",
     "ApiPort": 21114,
+    "_comment_accesskey": "Clave que deben presentar todos los clientes para que el API les conteste. Vacía = no se pide (solo para una red de confianza).",
+    "AccessKey": "",
     "PeerTimeoutSecs": 300
   },
 

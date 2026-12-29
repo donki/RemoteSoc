@@ -19,6 +19,8 @@ internal static class AutoStart
             using var key = UiHooks.CurrentUser().OpenSubKey(RunKey, writable: true)
                             ?? UiHooks.CurrentUser().CreateSubKey(RunKey);
             if (key is null) return;
+            // La entrada de cuando el programa se llamaba RSoc apuntaba a un ejecutable que ya no se usa.
+            key.DeleteValue(ValueName.Replace("RemoteSoc", "RSoc"), throwOnMissingValue: false);
             if (enable)
             {
                 var exe = UiHooks.ExePath();

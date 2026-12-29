@@ -24,7 +24,7 @@ if (-not $vcvars) { throw "No se encontró vcvars64.bat (BuildTools/VS 2022)." }
 
 $opt = if ($Configuration -eq "Debug") { "/Od /Zi" } else { "/O2" }
 $clCmd = "cl /nologo /LD /EHsc $opt /std:c++17 /DREMOTESOC_CORE_EXPORTS " +
-         "/I`"$srcDir\include`" `"$srcDir\src\remotesoc_core.cpp`" `"$srcDir\src\remotesoc_codec.cpp`" " +
+         "/I`"$srcDir\include`" `"$srcDir\src\remotesoc_core.cpp`" `"$srcDir\src\remotesoc_codec.cpp`" `"$srcDir\src\remotesoc_diff.cpp`" " +
          "d3d11.lib dxgi.lib user32.lib windowscodecs.lib ole32.lib /Fe:`"$dll`" /Fo:`"$outDir\\`""
 $full = "call `"$vcvars`" >nul && $clCmd"
 

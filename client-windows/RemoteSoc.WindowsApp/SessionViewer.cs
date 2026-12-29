@@ -15,8 +15,18 @@ public sealed class SessionViewer
     /// <summary>Aceptar el certificado autofirmado del agente en el TLS de la sesión.</summary>
     public bool AcceptSelfSigned { get; init; } = true;
 
+    /// <summary>Clave de sesión del billete, que se presenta al agente.</summary>
+    public string SessionKey { get; init; } = "";
+    /// <summary>Huella del certificado del agente (la del billete): solo se acepta ese.</summary>
+    public string PeerCertSha256 { get; init; } = "";
+
     public event Action<int, int>? ConfigReceived;
+    /// <summary>Pantalla entera: ancho, alto, stride y BGRA.</summary>
     public event Action<int, int, int, byte[]>? FrameReceived;
+    /// <summary>Zona que ha cambiado: posición, tamaño, stride y BGRA.</summary>
+    public event Action<Rectangle, int, byte[]>? PatchReceived;
+    /// <summary>Fotograma completo: ya se puede pintar.</summary>
+    public event Action? FrameCompleted;
     /// <summary>Pantallas disponibles en el agente: (count, currentIndex).</summary>
     public event Action<int, int>? MonitorInfoReceived;
     /// <summary>Texto de portapapeles recibido del agente.</summary>
@@ -34,6 +44,11 @@ public sealed class SessionViewer
     public long TotalEncodedBytes => Interlocked.Read(ref _totalEncodedBytes);
     /// <summary>Frames de vídeo recibidos en total (acumulado).</summary>
     public int TotalFrames => Volatile.Read(ref _totalFrames);
+    /// <summary>Milisegundos de ida y vuelta hasta el equipo remoto (-1 = aún no medido).</summary>
+    public int LatencyMs { get; private set; } = -1;
+
+    public ValueTask SendPingAsync(CancellationToken ct = default) =>
+        _channel?.SendPingAsync(System.Diagnostics.Stopwatch.GetTimestamp(), ct) ?? ValueTask.CompletedTask;
 
     public ValueTask SendInputAsync(InputMessage m, CancellationToken ct = default) =>
         _channel?.SendInputAsync(m, ct) ?? ValueTask.CompletedTask;
@@ -49,16 +64,14 @@ public sealed class SessionViewer
     public ValueTask SendSetQualityAsync(int quality, bool grayscale, CancellationToken ct = default) =>
         _channel?.SendSetQualityAsync(quality, grayscale, ct) ?? ValueTask.CompletedTask;
 
-    public Task SendFileAsync(string path, CancellationToken ct = default) =>
-        _files?.SendFileAsync(path, ct) ?? Task.CompletedTask;
+    public Task SendFileAsync(string path, CancellationToken ct = default, Action<long, long>? progress = null) =>
+        _files?.SendFileAsync(path, ct, progress) ?? Task.CompletedTask;
 
     public async Task RunAsync(Stream stream, CancellationToken ct = default)
     {
-        // Cliente TLS sobre el relay. Si AcceptSelfSigned, acepta el cert autofirmado del agente;
-        // si no, exige validación estándar del sistema (CA de confianza).
-        var ssl = AcceptSelfSigned
-            ? new SslStream(stream, leaveInnerStreamOpen: false, (_, _, _, _) => true)
-            : new SslStream(stream, leaveInnerStreamOpen: false);
+        // Cliente TLS sobre el relay: solo vale el certificado cuya huella trae el billete.
+        await using var ssl = new SslStream(stream, leaveInnerStreamOpen: false, (_, cert, _, errors) =>
+            SelfSignedCert.IsTrusted(cert, PeerCertSha256, AcceptSelfSigned, errors == SslPolicyErrors.None));
         await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
         {
             TargetHost = "RemoteSoc",
@@ -66,8 +79,9 @@ public sealed class SessionViewer
         }, ct);
 
         var channel = new SessionChannel(ssl);
+        await channel.SendAuthAsync(SessionKey, ct);
         _channel = channel;
-        _files = new FileTransfer(channel);
+        using var files = _files = new FileTransfer(channel);
         _files.FileReceived += p => FileReceived?.Invoke(p);
 
         var decoder = NativeCore.DecoderCreate();
@@ -92,7 +106,6 @@ public sealed class SessionViewer
                     case SessionMessageType.VideoFrame:
                         var vf = SessionChannel.ParseVideoFrame(payload);
                         Interlocked.Add(ref _totalEncodedBytes, vf.Encoded.Length);
-                        Interlocked.Increment(ref _totalFrames);
                         if (NativeCore.DecoderDecode(decoder, vf.Encoded, vf.Encoded.Length,
                                 out var ptr, out var w, out var h, out var stride) == 1)
                         {
@@ -100,6 +113,28 @@ public sealed class SessionViewer
                             Marshal.Copy(ptr, buf, 0, buf.Length);
                             FrameReceived?.Invoke(w, h, stride, buf);
                         }
+                        break;
+
+                    case SessionMessageType.VideoPatch:
+                        var patch = SessionChannel.ParseVideoPatch(payload);
+                        Interlocked.Add(ref _totalEncodedBytes, patch.Encoded.Length);
+                        if (NativeCore.DecoderDecode(decoder, patch.Encoded, patch.Encoded.Length,
+                                out var pp, out var pw, out var ph, out var pstride) == 1)
+                        {
+                            var pbuf = new byte[pstride * ph];
+                            Marshal.Copy(pp, pbuf, 0, pbuf.Length);
+                            PatchReceived?.Invoke(new Rectangle(patch.X, patch.Y, pw, ph), pstride, pbuf);
+                        }
+                        break;
+
+                    case SessionMessageType.FrameEnd:
+                        Interlocked.Increment(ref _totalFrames);
+                        FrameCompleted?.Invoke();
+                        await channel.SendFrameAckAsync(SessionChannel.ParseSequence(payload), ct);
+                        break;
+
+                    case SessionMessageType.Pong:
+                        LatencyMs = (int)System.Diagnostics.Stopwatch.GetElapsedTime(SessionChannel.ParsePong(payload)).TotalMilliseconds;
                         break;
 
                     case SessionMessageType.MonitorInfo:
@@ -129,6 +164,7 @@ public sealed class SessionViewer
         }
         finally
         {
+            _channel = null;
             if (decoder != IntPtr.Zero) NativeCore.DecoderDestroy(decoder);
         }
     }

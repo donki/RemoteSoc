@@ -6,11 +6,25 @@ namespace RemoteSoc.Protocol;
 /// <summary>
 /// Genera (o carga) un certificado X.509 autofirmado con clave privada, persistido como PFX.
 /// Lo usan el servidor (HTTPS de la API) y el agente (servidor TLS de la sesión sobre el relay).
-/// Los clientes aceptan cualquier certificado (autofirmado): el cifrado protege el transporte;
-/// la confianza de extremo se delega en el token de relay y la contraseña de conexión.
+/// Al ser autofirmado, la confianza está en su huella SHA-256: el cliente lleva en la configuración
+/// la del servidor, y la de cada agente llega al controlador en el billete de sesión.
 /// </summary>
 public static class SelfSignedCert
 {
+    /// <summary>Huella SHA-256 del certificado, en hexadecimal y minúsculas.</summary>
+    public static string Fingerprint(X509Certificate certificate) =>
+        Convert.ToHexStringLower(SHA256.HashData(certificate.GetRawCertData()));
+
+    /// <summary>¿Se acepta el certificado del otro extremo? Con huella conocida, solo ese; sin ella,
+    /// cualquiera si se admiten autofirmados y, si no, solo el que valide el sistema.</summary>
+    public static bool IsTrusted(X509Certificate? certificate, string? expectedFingerprint, bool acceptSelfSigned, bool systemValid)
+    {
+        if (!string.IsNullOrWhiteSpace(expectedFingerprint))
+            return certificate is not null && string.Equals(Fingerprint(certificate),
+                expectedFingerprint.Replace(":", "").Trim(), StringComparison.OrdinalIgnoreCase);
+        return acceptSelfSigned || systemValid;
+    }
+
     public static X509Certificate2 LoadOrCreate(string pfxPath, string subjectCn)
     {
         if (File.Exists(pfxPath))

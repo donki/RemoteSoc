@@ -8,13 +8,13 @@ namespace RemoteSoc.Client;
 /// (offer → chunks → end) y, en recepción, ensambla los trozos en una carpeta de descargas.
 /// Lo usan por igual el agente y el controlador (transferencia en ambos sentidos).
 /// </summary>
-public sealed class FileTransfer
+public sealed class FileTransfer : IDisposable
 {
     private readonly SessionChannel _channel;
     private readonly string _downloadDir;
     private int _nextId;
     private readonly ConcurrentDictionary<int, FileStream> _incoming = new();
-    private readonly ConcurrentDictionary<int, string> _incomingPaths = new();
+    private readonly ConcurrentDictionary<int, (string Path, long Length)> _incomingPaths = new();
 
     /// <summary>Se dispara con la ruta completa cuando se recibe un fichero entero.</summary>
     public event Action<string>? FileReceived;
@@ -27,7 +27,11 @@ public sealed class FileTransfer
         Directory.CreateDirectory(_downloadDir);
     }
 
-    public async Task SendFileAsync(string path, CancellationToken ct = default)
+    /// <summary>Un fichero que no llegó entero (se borra lo recibido).</summary>
+    public event Action<string>? FileFailed;
+
+    /// <param name="progress">Bytes enviados y total, según avanza.</param>
+    public async Task SendFileAsync(string path, CancellationToken ct = default, Action<long, long>? progress = null)
     {
         var info = new FileInfo(path);
         int id = Interlocked.Increment(ref _nextId);
@@ -36,8 +40,12 @@ public sealed class FileTransfer
         var buf = new byte[64 * 1024];
         await using var fs = File.OpenRead(path);
         int r;
+        long sent = 0;
         while ((r = await fs.ReadAsync(buf, ct)) > 0)
+        {
             await _channel.SendFileChunkAsync(id, buf, r, ct);
+            progress?.Invoke(sent += r, info.Length);
+        }
 
         await _channel.SendFileEndAsync(id, ct);
     }
@@ -49,7 +57,7 @@ public sealed class FileTransfer
         var dest = Unique(Path.Combine(_downloadDir, SafeFileName(name)));
         if (_incoming.TryRemove(id, out var previous)) previous.Dispose(); // oferta repetida con el mismo id
         _incoming[id] = new FileStream(dest, FileMode.Create, FileAccess.Write);
-        _incomingPaths[id] = dest;
+        _incomingPaths[id] = (dest, length);
     }
 
     public void OnChunk(int id, byte[] data)
@@ -60,9 +68,27 @@ public sealed class FileTransfer
     public void OnEnd(int id)
     {
         if (!_incoming.TryRemove(id, out var fs)) return;
+        var received = fs.Length;
         fs.Dispose();
-        if (_incomingPaths.TryRemove(id, out var path))
-            FileReceived?.Invoke(path);
+        if (!_incomingPaths.TryRemove(id, out var file)) return;
+        if (received == file.Length) FileReceived?.Invoke(file.Path);
+        else Discard(file.Path);
+    }
+
+    /// <summary>Se acabó la sesión: lo que quedó a medias se borra, no se deja un fichero cortado.</summary>
+    public void Dispose()
+    {
+        foreach (var id in _incoming.Keys)
+        {
+            if (_incoming.TryRemove(id, out var fs)) fs.Dispose();
+            if (_incomingPaths.TryRemove(id, out var file)) Discard(file.Path);
+        }
+    }
+
+    private void Discard(string path)
+    {
+        try { File.Delete(path); } catch (IOException) { }
+        FileFailed?.Invoke(path);
     }
 
     /// <summary>

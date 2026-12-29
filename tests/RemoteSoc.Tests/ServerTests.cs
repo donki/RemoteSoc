@@ -88,7 +88,7 @@ public sealed class RegistryStoreTests
         Assert.Equal(TimeSpan.FromSeconds(300), s.PeerTimeout);
         s.Register(Reg("A"));
         var t = s.CreateSession(new CreateSessionRequest("C", "A", "pw"))!;
-        Assert.Equal(("127.0.0.1", 21117), (t.RelayHost, t.RelayPort));
+        Assert.Equal(("", 21117), (t.RelayHost, t.RelayPort));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class RegistryStoreTests
         var agent = s.TakePendingSession("A")!;
         Assert.Equal("Agent", agent.Role);
         Assert.Equal("C", agent.Peer);
-        Assert.Equal(ctrl with { Role = "Agent", Peer = "C" }, agent);
+        Assert.Equal(ctrl with { Role = "Agent", Peer = "C", PeerCertSha256 = "" }, agent);
         Assert.Null(s.TakePendingSession("A")); // se consume
 
         var again = s.CreateSession(new CreateSessionRequest("C", "A", "pw"))!;

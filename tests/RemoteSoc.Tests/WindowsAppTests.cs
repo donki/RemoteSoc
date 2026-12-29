@@ -47,7 +47,7 @@ internal static class Sta
 
     public static object? Call(object target, string name, params object?[] args)
     {
-        var method = target.GetType().GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+        var method = target.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
             .Single(m => m.Name == name && m.GetParameters().Length == args.Length);
         try { return method.Invoke(target, args); }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
@@ -56,6 +56,9 @@ internal static class Sta
             throw;
         }
     }
+
+    /// <summary>Pulsa un botón de la cabecera (no cogen el foco y PerformClick no les vale).</summary>
+    public static void Press(this Button button) => typeof(Button).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(button, [EventArgs.Empty]);
 
     public static IEnumerable<T> All<T>(Control root) where T : Control
     {
@@ -78,6 +81,7 @@ public sealed class WindowsAppTests : IDisposable
 
     public WindowsAppTests()
     {
+        L.Use("es");
         Registry.CurrentUser.DeleteSubKeyTree(Branch, throwOnMissingSubKey: false);
         Registry.CurrentUser.CreateSubKey(Branch).Dispose();
         UiHooks.Message = (t, c, _) => { lock (_messages) _messages.Add((t, c)); };
@@ -95,14 +99,14 @@ public sealed class WindowsAppTests : IDisposable
 
     public void Dispose()
     {
-        UiHooks.Message = (text, caption, icon) => MessageBox.Show(text, caption, MessageBoxButtons.OK, icon);
+        UiHooks.Message = SocDialog.Notice;
         UiHooks.Start = psi => Process.Start(psi)?.Dispose();
         UiHooks.CurrentUser = () => Registry.CurrentUser;
         UiHooks.ExePath = () => Environment.ProcessPath;
         UiHooks.ReadClipboard = () => Clipboard.ContainsText() ? Clipboard.GetText() : null;
         UiHooks.WriteClipboard = Clipboard.SetText;
         UiHooks.DialogShown = null;
-        UiHooks.CreateHttp = cfg => RemoteSoc.Client.RemoteSocHttp.Create(cfg.Server, cfg.AcceptSelfSignedCerts);
+        UiHooks.CreateHttp = cfg => RemoteSoc.Client.RemoteSocHttp.Create(cfg.Server, cfg.AcceptSelfSignedCerts, accessKey: cfg.AccessKey, certSha256: cfg.ServerCertSha256);
         Registry.CurrentUser.DeleteSubKeyTree(Branch, throwOnMissingSubKey: false);
     }
 
@@ -125,7 +129,7 @@ public sealed class WindowsAppTests : IDisposable
             {
                 var box = Sta.All<TextBox>(f).Single();
                 Assert.True(box.UseSystemPasswordChar);
-                Sta.All<CheckBox>(f).Single().Checked = true;   // ver contraseña
+                Sta.All<Button>(f).Single(b => b.Name == "Eye").PerformClick();   // ver contraseña
                 Assert.False(box.UseSystemPasswordChar);
                 box.Text = "clave";
                 Sta.All<Button>(f).Single(b => b.Text == "Aceptar").PerformClick();
@@ -146,9 +150,9 @@ public sealed class WindowsAppTests : IDisposable
     {
         public Chrome()
         {
-            TitleText = "prueba";
+            SetTitle("prueba", "prueba");
             AddCaptionStatus().Text = "estado";
-            AddCaptionButton("botón", (_, _) => Clicked++);
+            AddCaptionButton(Glyphs.News, "botón", (_, _) => Clicked++);
             EnableFullscreenButton();
         }
 
@@ -167,19 +171,19 @@ public sealed class WindowsAppTests : IDisposable
             using var f = new Chrome { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), ShowInTaskbar = false };
             f.Show();
             Assert.Equal("prueba", f.Text);
-            Sta.All<Button>(f.Caption).Single(b => b.Text == "botón").PerformClick();
+            Sta.All<Button>(f.Caption).Single(b => b.AccessibleName == "botón").Press();
             Assert.Equal(1, f.Clicked);
             var bounds = f.Bounds;
             f.Toggle();
             Assert.False(f.Caption.Visible);
             Assert.Equal(FormBorderStyle.None, f.FormBorderStyle);
-            var exit = Sta.All<Button>(f).Single(b => b.Text.Contains("Salir de pantalla completa"));
+            var exit = Sta.All<Button>(f).Single(b => b.Name == "ExitFullScreen");
             Assert.True(exit.Visible);
             f.Width -= 10;   // se recoloca al cambiar de tamaño
             exit.PerformClick();
             Assert.True(f.Caption.Visible);
             Assert.Equal(bounds, f.Bounds);
-            Sta.All<Button>(f.Caption).Single(b => b.Text == "⛶").PerformClick();
+            Sta.All<Button>(f.Caption).Single(b => b.Name == "FullScreen").Press();
             Assert.False(f.Caption.Visible);
             f.Toggle();
             f.WindowState = FormWindowState.Maximized;

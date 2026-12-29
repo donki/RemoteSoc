@@ -59,6 +59,23 @@ public static class NativeCore
     [DllImport(Dll, EntryPoint = "remotesoc_input_inject", CallingConvention = CallingConvention.Cdecl)]
     public static extern void InputInject(ref InputEvent ev);
 
+    // --- Zonas que cambian ---
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int X, Y, Width, Height; }
+
+    [DllImport(Dll, EntryPoint = "remotesoc_differ_create", CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr DifferCreate();
+
+    /// <summary>Número de zonas cambiadas (0 = ninguna, -1 = error); la imagen de <paramref name="output"/>
+    /// (BGRA, stride = ancho*4) vale hasta la siguiente llamada.</summary>
+    [DllImport(Dll, EntryPoint = "remotesoc_differ_process", CallingConvention = CallingConvention.Cdecl)]
+    public static extern int DifferProcess(IntPtr handle, IntPtr bgra, int width, int height, int stride,
+        int half, int full, [Out] Rect[] rects, int maxRects, out IntPtr output, out int outWidth, out int outHeight);
+
+    [DllImport(Dll, EntryPoint = "remotesoc_differ_destroy", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void DifferDestroy(IntPtr handle);
+
     // --- Códec ---
 
     [DllImport(Dll, EntryPoint = "remotesoc_encoder_create", CallingConvention = CallingConvention.Cdecl)]

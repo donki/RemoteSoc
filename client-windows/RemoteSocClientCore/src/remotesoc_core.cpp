@@ -60,70 +60,76 @@ bool EnsureStaging(CaptureContext* c, const D3D11_TEXTURE2D_DESC& src) {
     return true;
 }
 
+// Salida número `index` contando las de TODOS los adaptadores (portátiles con dos gráficas, sesiones de
+// Escritorio remoto, pantallas virtuales). La primera es la primaria, la que tiene el origen (0,0).
+// Con index < 0 solo cuenta. Devuelve el total.
+int FindOutput(int index, IDXGIAdapter1** out_adapter, IDXGIOutput** out_output) {
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory))) return 0;
+    int total = 0, position = 1; // la 0 se reserva para la primaria
+    for (int pass = 0; pass < 2; ++pass) {
+        IDXGIAdapter1* adapter = nullptr;
+        for (UINT a = 0; factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
+            IDXGIOutput* output = nullptr;
+            for (UINT o = 0; adapter->EnumOutputs(o, &output) != DXGI_ERROR_NOT_FOUND; ++o) {
+                DXGI_OUTPUT_DESC desc = {};
+                if (SUCCEEDED(output->GetDesc(&desc)) && desc.AttachedToDesktop) {
+                    bool primary = desc.DesktopCoordinates.left == 0 && desc.DesktopCoordinates.top == 0;
+                    if ((pass == 0) == primary) {
+                        int mine = primary ? 0 : position++;
+                        ++total;
+                        if (mine == index && out_output && !*out_output) {
+                            *out_output = output; output->AddRef();
+                            *out_adapter = adapter; adapter->AddRef();
+                        }
+                    }
+                }
+                SafeRelease(output);
+            }
+            SafeRelease(adapter);
+        }
+    }
+    SafeRelease(factory);
+    return total;
+}
+
 } // namespace
 
 // --- Captura ---
 
 extern "C" REMOTESOC_API int32_t remotesoc_capture_monitor_count(void) {
-    IDXGIFactory1* factory = nullptr;
-    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&factory)))
-        return 0;
-    IDXGIAdapter1* adapter = nullptr;
-    int32_t count = 0;
-    if (SUCCEEDED(factory->EnumAdapters1(0, &adapter))) {
-        IDXGIOutput* out = nullptr;
-        for (UINT i = 0; adapter->EnumOutputs(i, &out) != DXGI_ERROR_NOT_FOUND; ++i) {
-            SafeRelease(out);
-            ++count;
-        }
-        SafeRelease(adapter);
-    }
-    SafeRelease(factory);
-    return count;
+    return FindOutput(-1, nullptr, nullptr);
 }
 
 extern "C" REMOTESOC_API void* remotesoc_capture_create(int32_t monitor_index) {
-    auto* c = new (std::nothrow) CaptureContext();
-    if (!c) return nullptr;
-
-    D3D_FEATURE_LEVEL fl;
-    HRESULT hr = D3D11CreateDevice(
-        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
-        nullptr, 0, D3D11_SDK_VERSION,
-        &c->device, &fl, &c->context);
-    if (FAILED(hr)) { delete c; return nullptr; }
-
-    IDXGIDevice* dxgiDevice = nullptr;
-    IDXGIAdapter* adapter = nullptr;
+    IDXGIAdapter1* adapter = nullptr;
     IDXGIOutput* output = nullptr;
+    FindOutput(monitor_index < 0 ? 0 : monitor_index, &adapter, &output);
+    if (!output) return nullptr;
+
+    auto* c = new (std::nothrow) CaptureContext();
     IDXGIOutput1* output1 = nullptr;
-
-    if (monitor_index < 0) monitor_index = 0;
-
-    bool ok = false;
-    if (SUCCEEDED(c->device->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgiDevice)) &&
-        SUCCEEDED(dxgiDevice->GetAdapter(&adapter)) &&
-        SUCCEEDED(adapter->EnumOutputs((UINT)monitor_index, &output)) &&
+    D3D_FEATURE_LEVEL fl;
+    // El dispositivo tiene que ser del adaptador que lleva la pantalla (con adaptador, tipo UNKNOWN).
+    bool ok = c &&
+        SUCCEEDED(D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0,
+                                    D3D11_SDK_VERSION, &c->device, &fl, &c->context)) &&
         SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput1), (void**)&output1)) &&
-        SUCCEEDED(output1->DuplicateOutput(c->device, &c->dupl))) {
+        SUCCEEDED(output1->DuplicateOutput(c->device, &c->dupl));
+    if (ok) {
         // Guarda el rectángulo del monitor (coords de escritorio) para el mapeo del ratón.
         DXGI_OUTPUT_DESC od = {};
-        if (SUCCEEDED(output->GetDesc(&od)))
-            g_activeMonitor = od.DesktopCoordinates;
-        ok = true;
+        if (SUCCEEDED(output->GetDesc(&od))) g_activeMonitor = od.DesktopCoordinates;
     }
-
     SafeRelease(output1);
     SafeRelease(output);
     SafeRelease(adapter);
-    SafeRelease(dxgiDevice);
-
-    if (!ok) {
+    if (!ok && c) {
         SafeRelease(c->dupl);
         SafeRelease(c->context);
         SafeRelease(c->device);
         delete c;
-        return nullptr;
+        c = nullptr;
     }
     return c;
 }
@@ -138,6 +144,12 @@ extern "C" REMOTESOC_API int32_t remotesoc_capture_grab(void* handle, RemoteSocF
     HRESULT hr = c->dupl->AcquireNextFrame((UINT)timeout_ms, &info, &res);
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) return 0;
     if (FAILED(hr)) { SafeRelease(res); return -1; }
+    // Solo se ha movido el puntero (que no va en la imagen): no hay nada que copiar.
+    if (info.LastPresentTime.QuadPart == 0 && c->staging) {
+        SafeRelease(res);
+        c->dupl->ReleaseFrame();
+        return 0;
+    }
 
     ID3D11Texture2D* tex = nullptr;
     if (FAILED(res->QueryInterface(__uuidof(ID3D11Texture2D), (void**)&tex))) {
@@ -245,6 +257,13 @@ extern "C" REMOTESOC_API void remotesoc_input_inject(const RemoteSocInputEvent* 
         in.type = INPUT_KEYBOARD;
         in.ki.wVk = (WORD)ev->code;
         in.ki.dwFlags = ev->down ? 0 : KEYEVENTF_KEYUP;
+        in.ki.wScan = (WORD)MapVirtualKeyW((UINT)ev->code, MAPVK_VK_TO_VSC);
+        switch (ev->code) { // teclas «extendidas»: sin la marca, Mayús+flecha escribe números del teclado numérico
+        case VK_LEFT: case VK_RIGHT: case VK_UP: case VK_DOWN: case VK_HOME: case VK_END: case VK_PRIOR:
+        case VK_NEXT: case VK_INSERT: case VK_DELETE: case VK_LWIN: case VK_RWIN: case VK_APPS:
+        case VK_RCONTROL: case VK_RMENU: case VK_DIVIDE: case VK_SNAPSHOT:
+            in.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        }
         break;
 
     default:

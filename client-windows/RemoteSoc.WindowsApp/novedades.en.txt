@@ -1,0 +1,17 @@
+# 2026.12.29.1
+The program is called RemoteSoc everywhere.
+New look, light or dark following Windows, with icons and cards like the other sOCratic programs.
+The picture is much smoother: only the areas that change are sent, and quality adapts to the connection.
+A computer can have several server addresses (VPN and Internet) and uses the one that answers.
+Safer: access key, verified server certificate and a brake on password guessing.
+Files show how much has been sent, and one cut halfway is no longer taken as good.
+Settings and What's new from the window and from the icon next to the clock. Also in English.
+# 2026.12.07.1
+Right-click in text boxes: Cut, Copy, Paste and Select all.
+One click on the icon next to the clock opens the window.
+# 2026.10.16.1
+Menus look the same as in the other sOC programs.
+# 2026.10.03.1
+Internal reliability improvements.
+# 2026.09.30.1
+Fixed the names of received files with unusual characters.

@@ -35,6 +35,10 @@ constexpr uint8_t kVersion    = 1;
 constexpr int     kTokenSize  = 16;
 constexpr int     kHandshake  = 4 + 1 + 1 + kTokenSize; // 22
 constexpr int     kDefaultPort = 21117;
+constexpr DWORD   kHandshakeTimeoutMs = 10 * 1000; // quien conecta y no se presenta, fuera
+constexpr ULONGLONG kWaitTimeoutMs = 60 * 1000;    // quien se queda sin pareja, fuera
+constexpr size_t  kMaxWaiting = 200;
+constexpr int     kMaxHandshaking = 200;
 
 constexpr size_t  kMaxLogBytes = 10 * 1024 * 1024; // 10 MB por fichero
 constexpr int     kMaxLogFiles = 10;               // máximo 10 ficheros por log
@@ -107,9 +111,22 @@ std::string peerName(SOCKET s) {
     return std::string(ip) + ":" + std::to_string(ntohs(addr.sin_port));
 }
 
-// token (hex) -> socket que espera pareja
-std::map<std::string, SOCKET> g_waiting;
-std::mutex                    g_mutex;
+// token (hex) -> socket que espera pareja y desde cuándo
+struct Waiting { SOCKET sock; ULONGLONG since; };
+std::map<std::string, Waiting> g_waiting;
+std::mutex                     g_mutex;
+std::atomic<int>               g_handshaking{0};
+
+// Cierra a los que llevan demasiado esperando (llamar con g_mutex tomado).
+void dropStale() {
+    ULONGLONG now = GetTickCount64();
+    for (auto it = g_waiting.begin(); it != g_waiting.end();) {
+        if (now - it->second.since > kWaitTimeoutMs) {
+            closesocket(it->second.sock);
+            it = g_waiting.erase(it);
+        } else ++it;
+    }
+}
 
 std::string toHex(const uint8_t* p, int n) {
     static const char* d = "0123456789abcdef";
@@ -154,9 +171,7 @@ void bridge(SOCKET a, SOCKET b, RollingLog* plog) {
                 if (plog) plog->line(std::string(dir) + " error de envio tras " + std::to_string(total) + " bytes");
                 break;
             }
-            total += (uint64_t)r;
-            if (plog) plog->line(std::string(dir) + " " + std::to_string(r) +
-                                 " bytes (acumulado " + std::to_string(total) + ")");
+            total += (uint64_t)r; // sin traza por trozo: escribir en disco cada uno frenaba la sesión
         }
         if (plog) plog->line(std::string(dir) + " sentido cerrado, total " + std::to_string(total) + " bytes");
         // El primero en terminar derriba ambos sockets.
@@ -177,7 +192,15 @@ void bridge(SOCKET a, SOCKET b, RollingLog* plog) {
 void handleConnection(SOCKET sock) {
     std::string who = peerName(sock);
     uint8_t hs[kHandshake];
-    if (!recvAll(sock, hs, kHandshake)) {
+    DWORD timeout = kHandshakeTimeoutMs;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+    // Sin Nagle: los eventos de ratón y teclado son pequeños y tienen que salir ya.
+    BOOL yes = TRUE;
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&yes), sizeof(yes));
+    setsockopt(sock, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&yes), sizeof(yes));
+    bool complete = recvAll(sock, hs, kHandshake);
+    --g_handshaking;
+    if (!complete) {
         logMain("handshake incompleto desde " + who + ", descartado");
         closesocket(sock); return;
     }
@@ -186,38 +209,46 @@ void handleConnection(SOCKET sock) {
         closesocket(sock); return;
     }
 
+    timeout = 0; // ya presentado: una sesión quieta es normal
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+
     std::string token = toHex(hs + 6, kTokenSize);
 
     SOCKET peer = INVALID_SOCKET;
     {
         std::lock_guard<std::mutex> lk(g_mutex);
+        dropStale();
         auto it = g_waiting.find(token);
         if (it == g_waiting.end()) {
+            if (g_waiting.size() >= kMaxWaiting) {
+                logMain("demasiados esperando pareja, " + who + " descartado");
+                closesocket(sock); return;
+            }
             // Primer extremo: queda aparcado esperando pareja.
-            g_waiting[token] = sock;
-            logMain("token " + token + ": primer extremo " + who + " esperando pareja");
+            g_waiting[token] = {sock, GetTickCount64()};
+            logMain("token " + token.substr(0, 8) + ": primer extremo " + who + " esperando pareja");
             return; // este hilo termina; el socket vive en el mapa
         }
-        peer = it->second;
+        peer = it->second.sock;
         g_waiting.erase(it);
     }
 
     // Segundo extremo: emparejar y reenviar. Un fichero de log propio para este par.
     std::string peerWho = peerName(peer);
     uint64_t pairId = g_pairCounter.fetch_add(1);
-    logMain("token " + token + ": emparejado " + peerWho + " (A) <-> " + who + " (B), par #" +
+    logMain("token " + token.substr(0, 8) + ": emparejado " + peerWho + " (A) <-> " + who + " (B), par #" +
             std::to_string(pairId));
 
     std::unique_ptr<RollingLog> plog;
     try {
-        auto path = (g_logDir / ("par_" + token + ".log")).string();
+        auto path = (g_logDir / ("par_" + token.substr(0, 8) + ".log")).string();
         plog = std::make_unique<RollingLog>(path, kMaxLogBytes, kMaxLogFiles);
-        plog->line("=== par #" + std::to_string(pairId) + " token " + token +
+        plog->line("=== par #" + std::to_string(pairId) + " token " + token.substr(0, 8) +
                    " : A=" + peerWho + " B=" + who + " ===");
     } catch (...) { plog.reset(); }
 
     bridge(peer, sock, plog.get());
-    logMain("token " + token + ": par #" + std::to_string(pairId) + " finalizado");
+    logMain("token " + token.substr(0, 8) + ": par #" + std::to_string(pairId) + " finalizado");
 }
 
 } // namespace
@@ -277,6 +308,8 @@ int main(int argc, char** argv) {
     for (;;) {
         SOCKET client = accept(listenSock, nullptr, nullptr);
         if (client == INVALID_SOCKET) continue;
+        if (g_handshaking >= kMaxHandshaking) { closesocket(client); continue; }
+        ++g_handshaking;
         std::thread(handleConnection, client).detach();
     }
 }

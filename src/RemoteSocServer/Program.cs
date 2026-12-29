@@ -27,6 +27,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RegistryStore>();
 builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton<AttemptLimiter>();
 
 var app = builder.Build();
 
@@ -55,16 +56,43 @@ app.Use(async (ctx, next) =>
         ctx.Connection.RemoteIpAddress);
 });
 
+if (string.IsNullOrEmpty(app.Configuration["Server:AccessKey"]))
+    log.LogWarning("Server:AccessKey está vacía: cualquiera que llegue al puerto puede registrar equipos. Ponla antes de publicar el servidor en Internet.");
+
+// Clave de acceso: sin ella no contesta ninguna ruta del API (ni el registro de equipos ni las
+// actualizaciones). Los fallos cuentan para el freno por IP.
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api"))
+    {
+        var limiter = ctx.RequestServices.GetRequiredService<AttemptLimiter>();
+        var ip = ClientIp(ctx);
+        if (!ctx.RequestServices.GetRequiredService<RegistryStore>().IsAccessKeyValid(ctx.Request.Headers[ApiHeaders.AccessKey]))
+        {
+            var blocked = limiter.IsBlocked(ip);
+            limiter.Failed(ip);
+            if (!blocked) log.LogWarning("Clave de acceso RECHAZADA desde {Ip}", ip);
+            ctx.Response.StatusCode = blocked ? StatusCodes.Status429TooManyRequests : StatusCodes.Status401Unauthorized;
+            return;
+        }
+    }
+    await next();
+});
+
 // --- API de gestión ---
 
-app.MapPost("/api/login", (LoginRequest req, RegistryStore store) =>
+app.MapPost("/api/login", (LoginRequest req, HttpContext http, RegistryStore store, AttemptLimiter limiter) =>
 {
+    var ip = ClientIp(http);
+    if (limiter.IsBlocked(ip)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
     var token = store.Login(req);
     if (token is null)
     {
-        log.LogWarning("Login RECHAZADO para usuario '{User}'", req.User);
+        limiter.Failed(ip);
+        log.LogWarning("Login RECHAZADO para usuario '{User}' desde {Ip}", req.User, ip);
         return Results.Unauthorized();
     }
+    limiter.Succeeded(ip);
     log.LogInformation("Login OK para usuario '{User}'", req.User);
     return Results.Ok(new LoginResponse(token));
 });
@@ -106,12 +134,15 @@ app.MapPost("/api/devices/{deviceId}/group", (string deviceId, AssignGroupReques
 
 // --- Señalización de sesión ---
 
-app.MapPost("/api/sessions", (CreateSessionRequest req, HttpRequest http, RegistryStore store) =>
+app.MapPost("/api/sessions", (CreateSessionRequest req, HttpRequest http, RegistryStore store, AttemptLimiter limiter) =>
     RequireApiToken(http, store, () =>
     {
+        var ip = ClientIp(http.HttpContext);
+        if (limiter.IsBlocked(ip)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
         var ticket = store.CreateSession(req);
         if (ticket is null)
         {
+            limiter.Failed(ip);
             log.LogWarning("Sesión RECHAZADA {From} -> {To} (destino inexistente o contraseña incorrecta)",
                 req.FromDeviceId, req.ToDeviceId);
             return Results.Problem("Dispositivo destino inexistente o contraseña de conexión incorrecta.",

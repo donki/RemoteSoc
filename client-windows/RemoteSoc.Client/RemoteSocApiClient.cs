@@ -63,7 +63,7 @@ public sealed class RemoteSocApiClient(HttpClient http)
         var resp = await http.PostAsJsonAsync("/api/sessions",
             new CreateSessionRequest(fromDeviceId, toDeviceId, connectionPassword), Json, ct);
         resp.EnsureSuccessStatusCode();
-        return (await resp.Content.ReadFromJsonAsync<SessionTicket>(Json, ct))!;
+        return WithRelayHost((await resp.Content.ReadFromJsonAsync<SessionTicket>(Json, ct))!, resp);
     }
 
     /// <summary>El agente sondea su billete de sesión pendiente. Null si no hay ninguno.</summary>
@@ -72,8 +72,14 @@ public sealed class RemoteSocApiClient(HttpClient http)
         var resp = await http.GetAsync($"/api/sessions/pending/{deviceId}", ct);
         if (resp.StatusCode == System.Net.HttpStatusCode.NoContent) return null;
         resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadFromJsonAsync<SessionTicket>(Json, ct);
+        return await resp.Content.ReadFromJsonAsync<SessionTicket>(Json, ct) is { } t ? WithRelayHost(t, resp) : null;
     }
+
+    // Sin dirección en el billete, el relay está donde el API: por la VPN, la IP de LAN; por
+    // Internet, la pública.
+    private SessionTicket WithRelayHost(SessionTicket t, HttpResponseMessage resp) =>
+        string.IsNullOrWhiteSpace(t.RelayHost)
+            ? t with { RelayHost = (resp.RequestMessage?.RequestUri ?? http.BaseAddress!).Host } : t;
 
     // --- Autoactualización ---
 

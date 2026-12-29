@@ -520,7 +520,7 @@ public sealed class ClientConfigTests : IDisposable
     public void Defaults_without_file_use_the_machine_name()
     {
         var c = ClientConfig.Load();
-        Assert.Equal("https://127.0.0.1:21114", c.Server);
+        Assert.Equal("", c.Server);
         Assert.Equal(Environment.MachineName.ToUpperInvariant(), c.DeviceId);
         Assert.Equal(Environment.MachineName, c.Alias);
         Assert.Equal(ClientRole.Manager, c.Role);
@@ -553,7 +553,7 @@ public sealed class ClientConfigTests : IDisposable
     {
         File.WriteAllText(_path, json);
         var c = ClientConfig.Load();
-        Assert.Equal("https://127.0.0.1:21114", c.Server);
+        Assert.Equal("", c.Server);
         Assert.Equal(ClientRole.Manager, c.Role);
     }
 

@@ -1,19 +1,16 @@
 {
-  "_comment": "Configuración del cliente RemoteSoc. Cambia Server por https://IP:puerto del servidor (la API es siempre HTTPS). Rellena las credenciales: no hay valores por defecto.",
-
-  "Server": "https://127.0.0.1:21114",
-
+  "_comment": "Configuración del cliente RemoteSoc. Se edita desde Ajustes. Server admite varias direcciones separadas por «;» (VPN e Internet): se usa la primera que conteste. Las claves se cifran con la cuenta de Windows al guardar.",
+  "Server": "",
+  "AccessKey": "",
+  "ServerCertSha256": "",
+  "_comment_certs": "Sin ServerCertSha256 se acepta cualquier certificado autofirmado (true) o solo los de una CA de confianza (false).",
+  "AcceptSelfSignedCerts": true,
+  "RelayHost": "",
+  "RelayPort": 0,
+  "DeviceId": "",
+  "Alias": "",
   "ApiUser": "",
   "ApiPassword": "",
-
   "ConnectionPassword": "",
-
-  "_comment_certs": "Aceptar certificados autofirmados (true por defecto). Ponlo en false solo con certificados de una CA de confianza.",
-  "AcceptSelfSignedCerts": true,
-
-  "RelayHost": "127.0.0.1",
-  "RelayPort": 21117,
-
-  "DeviceId": "",
-  "Alias": ""
+  "Role": "Manager"
 }
