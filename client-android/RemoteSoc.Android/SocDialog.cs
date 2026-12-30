@@ -46,6 +46,12 @@ internal sealed class SocDialog
         root.AddView(_buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = Dp(8) });
 
         _dialog.SetContentView(root);
+        _dialog.DismissEvent += (_, _) =>
+        {
+            Open.Remove(this);
+            Closed?.Invoke();
+            if (!AnyOpen && _afterAll is { } next) { _afterAll = null; next(); }
+        };
     }
 
     private int Dp(float dp) => AndroidTheme.Dp(_context, dp);
@@ -60,6 +66,20 @@ internal sealed class SocDialog
     }
 
     public void Close() => _dialog.Dismiss();
+
+    private static readonly List<SocDialog> Open = [];
+    // Los de una pantalla ya destruida (al girar el móvil) desaparecen sin avisar: no cuentan.
+    private static bool AnyOpen { get { Open.RemoveAll(d => d._context is Activity { IsDestroyed: true }); return Open.Count > 0; } }
+    private static Action? _afterAll;
+
+    /// <summary>Lo hace ahora o, si hay cuadros abiertos (la guía, las novedades), al cerrarse el último. Null = olvidar lo pendiente.</summary>
+    public static void WhenNoneOpen(Action? next)
+    {
+        if (AnyOpen) _afterAll = next; else next?.Invoke();
+    }
+
+    /// <summary>Se ha cerrado, con cualquier botón o con Atrás.</summary>
+    public event Action? Closed;
 
     /// <summary>Enseña el cuadro. <paramref name="accept"/> devuelve si se puede cerrar.</summary>
     public void Show(string acceptName, Func<bool> accept, bool cancel = true, int icon = 0)
@@ -80,6 +100,7 @@ internal sealed class SocDialog
         var window = _dialog.Window!;
         window.SetBackgroundDrawable(new InsetDrawable(AndroidTheme.Rounded(AndroidTheme.Surface(_context), Dp(20)), Dp(16)));
         window.SetSoftInputMode(SoftInput.AdjustResize);
+        Open.Add(this);
         _dialog.Show();
         window.SetLayout(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
     }

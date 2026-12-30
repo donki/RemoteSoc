@@ -5,6 +5,25 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.30.2 — Usuarios
+
+### Añadido
+- **Usuarios** en la web, para quien administra: alta, contraseña nueva, permiso de administrador, desactivar y borrar. Siempre
+  queda al menos un administrador que pueda entrar. Cada persona puede cambiar su contraseña sin perder el código.
+- **Los gestores de Windows y Android piden usuario, contraseña y código.** Son los mismos que en la web; la primera vez se pone
+  también la aplicación de códigos. Tienen «Cerrar sesión».
+- El registro del servidor apunta quién abre cada sesión, consulta una contraseña o exporta.
+
+### Cambiado
+- Los programas ya no guardan la contraseña, solo la sesión, cifrada en Windows. Caduca a las 12 horas sin uso, a los siete días o
+  al reiniciar el servidor. Cambiar la contraseña, desactivar o borrar a alguien cierra sus sesiones, y corta lo que esté
+  controlando desde la web.
+- La cuenta de la configuración (`Api:User`) queda para publicar versiones y renovar la contraseña de `admin`. Los programas
+  anteriores siguen entrando con ella mientras esté marcada la casilla «Programas sin actualizar» de «Usuarios»: marcada en los
+  servidores que ya tenían `admin`, apagada en los nuevos.
+- Los archivos exportados ya no llevan esa cuenta.
+- Los equipos que solo se dejan controlar se registran como antes, sin usuario ni código.
+
 ## 2026.12.30.1 — Doble autenticación en la web
 
 ### Añadido

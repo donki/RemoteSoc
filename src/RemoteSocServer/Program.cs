@@ -5,7 +5,7 @@ using RemoteSocServer;
 if (args is ["--version"]) { Console.WriteLine(AppVersion.Current); return; }
 
 // Crea (o renueva) la contraseña de «admin» de la web y la enseña: no queda escrita en ningún sitio.
-if (args is ["--new-web-password"]) { Console.WriteLine(new WebAdmin(Path.Combine(AppContext.BaseDirectory, WebAdmin.FileName)).NewPassword()); return; }
+if (args is ["--new-web-password"]) { Console.WriteLine(new UserStore(Path.Combine(AppContext.BaseDirectory, UserStore.FileName)).NewAdminPassword()); return; }
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddWindowsService(o => o.ServiceName = "RemoteSocServer"); // solo actúa si lo lanza Windows como servicio
@@ -33,7 +33,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RegistryStore>();
-builder.Services.AddSingleton(sp => WebAdmin.From(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton(sp => UserStore.From(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<AttemptLimiter>();
 builder.Services.AddSingleton<PackagePublisher>();
@@ -92,29 +92,26 @@ app.Use(async (ctx, next) =>
 
 // --- API de gestión ---
 
-app.MapPost("/api/login", (LoginRequest req, HttpContext http, RegistryStore store, AttemptLimiter limiter) =>
+app.MapPost("/api/login", (LoginRequest req, HttpContext http, RegistryStore store, UserStore users, AttemptLimiter limiter) =>
 {
-    var ip = ClientIp(http);
-    if (limiter.IsBlocked(ip)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
-    var token = store.Login(req);
-    if (token is null)
-    {
-        limiter.Failed(ip);
-        log.LogWarning("Login RECHAZADO para usuario '{User}' desde {Ip}", req.User, ip);
-        return Results.Unauthorized();
-    }
-    limiter.Succeeded(ip);
-    log.LogInformation("Login OK para usuario '{User}'", req.User);
-    return Results.Ok(new LoginResponse(token));
+    var (user, step, refused) = WebConsole.SignIn(http, req, store, users, limiter, log);
+    if (step is not null) return Results.Json(step, statusCode: StatusCodes.Status401Unauthorized);   // para un programa antiguo es un «no» normal
+    return refused ?? Results.Ok(new LoginResponse(store.ApiSessions.Open(user!, ApiStamp(users)(user!)!)));
 });
 
-// Contraseña nueva para «admin» en la web, a distancia: se devuelve esta única vez.
-app.MapPost("/api/web-password", (HttpRequest http, RegistryStore store, WebAdmin admin) =>
-    RequireApiToken(http, store, () =>
-    {
-        log.LogWarning("Contraseña de la web renovada desde {Ip}", ClientIp(http.HttpContext));
-        return Results.Text(admin.NewPassword());
-    }));
+app.MapPost("/api/logout", (HttpRequest http, RegistryStore store) =>
+{
+    store.ApiSessions.Close(BearerToken(http));
+    return Results.NoContent();
+});
+
+// Contraseña nueva para «admin», a distancia: se devuelve esta única vez. Solo con la cuenta de la configuración, como publicar versiones.
+app.MapPost("/api/web-password", (HttpRequest http, RegistryStore store, UserStore users) =>
+{
+    if (!IsMaintenance(http, store, users)) return Results.Unauthorized();
+    log.LogWarning("Contraseña de admin renovada desde {Ip}", ClientIp(http.HttpContext));
+    return Results.Text(users.NewAdminPassword());
+});
 
 // --- Dispositivos ---
 
@@ -133,8 +130,8 @@ app.MapPost("/api/devices/{deviceId}/heartbeat", (string deviceId, HttpContext h
     return ok ? Results.NoContent() : Results.NotFound();
 });
 
-app.MapGet("/api/devices", (HttpRequest http, RegistryStore store) =>
-    RequireApiToken(http, store, () =>
+app.MapGet("/api/devices", (HttpRequest http, RegistryStore store, UserStore users) =>
+    RequireUser(http, store, users, user =>
     {
         var list = store.ListOnline().ToList();
         log.LogInformation("Lista de dispositivos: {Count} online", list.Count);
@@ -142,17 +139,17 @@ app.MapGet("/api/devices", (HttpRequest http, RegistryStore store) =>
     }));
 
 // Las contraseñas de los equipos conectados, para que un gestor las recuerde sin teclearlas.
-app.MapGet("/api/passwords", (HttpRequest http, RegistryStore store) =>
-    RequireApiToken(http, store, () =>
+app.MapGet("/api/passwords", (HttpRequest http, RegistryStore store, UserStore users) =>
+    RequireUser(http, store, users, user =>
     {
         var all = store.Passwords();
-        log.LogInformation("Contraseñas de {Count} equipos entregadas a un gestor desde {Ip}", all.Count, ClientIp(http.HttpContext));
+        log.LogInformation("Contraseñas de {Count} equipos entregadas a '{User}' desde {Ip}", all.Count, user, ClientIp(http.HttpContext));
         return Results.Ok(all);
     }));
 
 // Reasignación de grupo (solo gestores autenticados).
-app.MapPost("/api/devices/{deviceId}/group", (string deviceId, AssignGroupRequest req, HttpRequest http, RegistryStore store) =>
-    RequireApiToken(http, store, () =>
+app.MapPost("/api/devices/{deviceId}/group", (string deviceId, AssignGroupRequest req, HttpRequest http, RegistryStore store, UserStore users) =>
+    RequireUser(http, store, users, user =>
     {
         var ok = store.AssignGroup(deviceId, req.Group);
         log.LogInformation("Reasignar grupo de {DeviceId} -> '{Group}': {Resultado}",
@@ -162,8 +159,8 @@ app.MapPost("/api/devices/{deviceId}/group", (string deviceId, AssignGroupReques
 
 // --- Señalización de sesión ---
 
-app.MapPost("/api/sessions", (CreateSessionRequest req, HttpRequest http, RegistryStore store, AttemptLimiter limiter) =>
-    RequireApiToken(http, store, () =>
+app.MapPost("/api/sessions", (CreateSessionRequest req, HttpRequest http, RegistryStore store, UserStore users, AttemptLimiter limiter) =>
+    RequireUser(http, store, users, user =>
     {
         var ip = ClientIp(http.HttpContext);
         if (limiter.IsBlocked(ip)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
@@ -176,8 +173,8 @@ app.MapPost("/api/sessions", (CreateSessionRequest req, HttpRequest http, Regist
             return Results.Problem("Dispositivo destino inexistente o contraseña de conexión incorrecta.",
                 statusCode: StatusCodes.Status403Forbidden);
         }
-        log.LogInformation("Sesión {SessionId} creada {From} -> {To} (relay {Host}:{Port})",
-            ticket.SessionId, req.FromDeviceId, req.ToDeviceId, ticket.RelayHost, ticket.RelayPort);
+        log.LogInformation("Sesión {SessionId} creada por '{User}' {From} -> {To} (relay {Host}:{Port})",
+            ticket.SessionId, user, req.FromDeviceId, req.ToDeviceId, ticket.RelayHost, ticket.RelayPort);
         return Results.Ok(ticket);
     }));
 
@@ -227,10 +224,10 @@ app.MapGet("/api/update/download", async (HttpContext ctx, string? platform, Upd
     finally { upd.EndDownload(); }
 });
 
-// Publicar una versión nueva: hacen falta la clave de acceso, el usuario de gestión y la firma del paquete.
-app.MapPost("/api/update/publish", async (HttpContext ctx, string? platform, string? version, string? signature, RegistryStore store, UpdateService upd, PackagePublisher publisher) =>
+// Publicar una versión nueva: hacen falta la clave de acceso, la cuenta de la configuración y la firma del paquete.
+app.MapPost("/api/update/publish", async (HttpContext ctx, string? platform, string? version, string? signature, RegistryStore store, UserStore users, UpdateService upd, PackagePublisher publisher) =>
 {
-    if (!store.IsApiTokenValid(BearerToken(ctx.Request))) return Results.Unauthorized();
+    if (!IsMaintenance(ctx.Request, store, users)) return Results.Unauthorized();
     if (!upd.Enabled) return Results.NotFound();
     if (ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size) size.MaxRequestBodySize = PackagePublisher.MaxSize;
     var r = await publisher.PublishAsync(platform ?? "", version ?? "", signature, ctx.Request.Body, ctx.RequestAborted);
@@ -251,8 +248,16 @@ static string? BearerToken(HttpRequest http)
     return auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth["Bearer ".Length..] : null;
 }
 
-static IResult RequireApiToken(HttpRequest http, RegistryStore store, Func<IResult> onAuthorized) =>
-    store.IsApiTokenValid(BearerToken(http)) ? onAuthorized() : Results.Unauthorized();
+static Func<string, string?> ApiStamp(UserStore users) => user => user == RegistryStore.Shared ? "" : users.Stamp(user);
+
+// Quien ha entrado con su usuario; o la cuenta de la configuración, mientras se deje entrar a los programas antiguos.
+static IResult RequireUser(HttpRequest http, RegistryStore store, UserStore users, Func<string, IResult> onAuthorized) =>
+    store.ApiSessions.UserOf(BearerToken(http), ApiStamp(users)) is { } user && (user != RegistryStore.Shared || users.SharedAccount)
+        ? onAuthorized(user == RegistryStore.Shared ? "cuenta compartida" : user) : Results.Unauthorized();
+
+// Mantenimiento del servidor: solo la cuenta de la configuración, que quien entra en los programas o en la web no conoce.
+static bool IsMaintenance(HttpRequest http, RegistryStore store, UserStore users) =>
+    store.ApiSessions.UserOf(BearerToken(http), ApiStamp(users)) == RegistryStore.Shared;
 
 // Hace accesible Program a WebApplicationFactory en el proyecto de tests.
 public partial class Program;

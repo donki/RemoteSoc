@@ -1,5 +1,7 @@
-# 2026.12.30.1
-La web de tu servidor pide, además de la contraseña, un código de un solo uso de tu aplicación de códigos.
+# 2026.12.30.2
+Cada persona entra con su usuario, su contraseña y un código de un solo uso, en la web y en los programas.
+Gestiona los usuarios en la web de tu servidor: añade, desactiva, borra o da una contraseña nueva.
+Los programas ya no guardan tu contraseña. Vuelven a pedirte que entres tras 12 horas sin usarlos, a los siete días o si se reinicia el servidor.
 # 2026.12.29.16
 Entra en la web de tu servidor también desde Internet, con el usuario admin y una contraseña propia.
 «Acerca de», novedades y una guía paso a paso en la web, en Windows y en Android.

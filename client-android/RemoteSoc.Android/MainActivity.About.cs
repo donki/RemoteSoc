@@ -74,8 +74,11 @@ public partial class MainActivity
         var steps = new List<GuideStep>
         {
             new(S.T("Conecta con tu servidor", "Connect to your server"),
-                S.T("Pon la dirección, las claves y la huella de tu servidor. Puedes pegarlas o importar el archivo que exporta su web.", "Enter the address, the keys and the fingerprint of your server. You can paste them or import the file exported by its web page."),
-                false, () => ServerAddresses.Parse(_cfg.Server).Count > 0 && _cfg.ApiUser.Length > 0, Resource.Drawable.ic_quality, S.T("Abrir Ajustes", "Open Settings"), ShowSettings),
+                S.T("Pon la dirección, la clave de acceso y la huella de tu servidor. Puedes pegarlas o importar el archivo que exporta su web.", "Enter the address, the access key and the fingerprint of your server. You can paste them or import the file exported by its web page."),
+                false, () => ServerAddresses.Parse(_cfg.Server).Count > 0, Resource.Drawable.ic_quality, S.T("Abrir Ajustes", "Open Settings"), ShowSettings),
+            new(S.T("Entra con tu usuario", "Sign in with your user"),
+                S.T("Te lo da quien administra el servidor, en «Usuarios» de su web. La primera vez se pone también la aplicación de códigos.", "Whoever manages the server gives it to you, in “Users” on its web page. The first time you also set up the authenticator app."),
+                false, () => _cfg.Session.Length > 0, Resource.Drawable.ic_user, S.T("Entrar", "Sign in"), ShowLogin),
             new(S.T("Contraseñas de los equipos", "Passwords of the computers"),
                 S.T("Tráelas del servidor para no escribirlas. También se piden y se recuerdan la primera vez que controlas cada equipo.", "Get them from the server so you need not type them. They are also asked for and remembered the first time you control each computer."),
                 true, () => _cfg.DevicePasswords.Count > 0, Resource.Drawable.ic_key, S.T("Ver cómo traerlas", "See how to get them"), ShowPasswords),

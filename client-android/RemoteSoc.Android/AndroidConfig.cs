@@ -13,8 +13,10 @@ internal sealed class AndroidConfig
     public string Server { get; set; } = "";
     public string AccessKey { get; set; } = "";
     public string ServerCertSha256 { get; set; } = "";
-    public string ApiUser { get; set; } = "";
-    public string ApiPassword { get; set; } = "";
+    /// <summary>Con qué usuario se entró la última vez. La contraseña no se guarda.</summary>
+    public string User { get; set; } = "";
+    /// <summary>La sesión abierta: caduca sola y hay que volver a entrar.</summary>
+    public string Session { get; set; } = "";
 
     /// <summary>La contraseña de conexión de cada equipo ya controlado, por identificador.</summary>
     public Dictionary<string, string> DevicePasswords { get; set; } = [];
@@ -44,8 +46,8 @@ internal sealed class AndroidConfig
             Server = p.GetString("server", "")!,
             AccessKey = p.GetString("key", "")!,
             ServerCertSha256 = p.GetString("cert", "")!,
-            ApiUser = p.GetString("user", "")!,
-            ApiPassword = p.GetString("pass", "")!,
+            User = p.GetString("person", "")!,
+            Session = p.GetString("session", "")!,
             DevicePasswords = ParsePasswords(p.GetString("passwords", "")),
             ImportKey = p.GetString("importKey", "")!,
             AcceptSelfSignedCerts = p.GetBoolean("acceptSelfSigned", true),
@@ -70,8 +72,6 @@ internal sealed class AndroidConfig
                 Server = v.GetValueOrDefault("Server", "");
                 AccessKey = v.GetValueOrDefault("AccessKey", "");
                 ServerCertSha256 = v.GetValueOrDefault("ServerCertSha256", "");
-                ApiUser = v.GetValueOrDefault("ApiUser", "");
-                ApiPassword = v.GetValueOrDefault("ApiPassword", "");
             }
             foreach (var (id, password) in ParsePasswords(text)) DevicePasswords[id] = password;
             Save(c);
@@ -87,7 +87,8 @@ internal sealed class AndroidConfig
         if (from.HasServer())
         {
             if (Server.Length == 0) Server = from.Server;
-            (AccessKey, ServerCertSha256, ApiUser, ApiPassword) = (from.AccessKey, from.ServerCertSha256, from.ApiUser, from.ApiPassword);
+            (AccessKey, ServerCertSha256) = (from.AccessKey, from.ServerCertSha256);
+            Session = "";   // era del servidor de antes
         }
         foreach (var (id, password) in from.DevicePasswords) DevicePasswords[id] = password;
         Save(c);
@@ -99,8 +100,10 @@ internal sealed class AndroidConfig
         e.PutString("server", Server);
         e.PutString("key", AccessKey);
         e.PutString("cert", ServerCertSha256);
-        e.PutString("user", ApiUser);
-        e.PutString("pass", ApiPassword);
+        e.PutString("person", User);
+        e.PutString("session", Session);
+        e.Remove("user");   // la cuenta que compartían todos, de antes de que cada persona tuviera la suya
+        e.Remove("pass");
         e.PutString("passwords", JsonSerializer.Serialize(new { DevicePasswords }));
         e.Remove("conn");   // la que valía para todos, de antes de que cada equipo tuviera la suya
         e.PutString("importKey", ImportKey);

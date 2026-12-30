@@ -248,7 +248,7 @@ public class ChromeForm : Form
 
     private protected static GuideStep ServerStep(ClientConfig cfg, Func<bool> settings) => new(L.T("Conecta con tu servidor"),
         L.T("Escribe en Ajustes la dirección del servidor, su clave de acceso y la huella de su certificado."), false,
-        () => ServerAddresses.Parse(cfg.Server).Count > 0 && (!cfg.IsManager || cfg.ApiUser.Length > 0), Glyphs.Settings, L.T("Abrir Ajustes"), settings);
+        () => ServerAddresses.Parse(cfg.Server).Count > 0, Glyphs.Settings, L.T("Abrir Ajustes"), settings);
 
     private protected static GuideStep PasswordStep(ClientConfig cfg, Func<bool> settings) => new(L.T("Contraseña de este equipo"),
         L.T("Quien quiera controlar este equipo la necesita. Es distinta en cada uno, y se ve y se cambia en Ajustes."), false,

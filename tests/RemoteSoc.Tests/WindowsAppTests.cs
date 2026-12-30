@@ -78,6 +78,7 @@ public sealed class WindowsAppTests : IDisposable
     private readonly List<ProcessStartInfo> _started = [];
     private readonly Queue<Action<Form>> _dialogs = new();
     private string? _clipboard;
+    private Exception? _dialogError;
 
     public WindowsAppTests()
     {
@@ -93,8 +94,13 @@ public sealed class WindowsAppTests : IDisposable
         UiHooks.WriteClipboard = t => _clipboard = t;
         UiHooks.DialogShown = f =>
         {
-            Assert.True(_dialogs.Count > 0, $"Dialogo inesperado: {f.Text}");
-            _dialogs.Dequeue()(f);
+            // Un fallo aquí dentro abriría la ventana de error de Windows y la prueba se quedaría esperando.
+            try
+            {
+                Assert.True(_dialogs.Count > 0, $"Dialogo inesperado: {f.Text}");
+                _dialogs.Dequeue()(f);
+            }
+            catch (Exception ex) { _dialogError ??= ex; f.DialogResult = DialogResult.Cancel; }
         };
     }
 
@@ -110,6 +116,7 @@ public sealed class WindowsAppTests : IDisposable
         UiHooks.DialogShown = null;
         UiHooks.CreateHttp = cfg => RemoteSoc.Client.RemoteSocHttp.Create(cfg.Server, cfg.AcceptSelfSignedCerts, accessKey: cfg.AccessKey, certSha256: cfg.ServerCertSha256);
         Registry.CurrentUser.DeleteSubKeyTree(Branch, throwOnMissingSubKey: false);
+        if (_dialogError is not null) throw new InvalidOperationException("Ha fallado lo que hacía la prueba en un diálogo", _dialogError);
     }
 
     /// <summary>La proxima ventana propia: escribe en su casilla y pulsa el boton con ese texto.</summary>
@@ -363,8 +370,7 @@ public sealed class WindowsAppTests : IDisposable
     private static ClientConfig Config(string id = "GESTOR-PRUEBAS") => new()
     {
         Server = "http://localhost",
-        ApiUser = ServerHost.User,
-        ApiPassword = ServerHost.Pass,
+        User = ServerHost.User,
         DeviceId = id,
         Alias = "Gestor de pruebas",
         ConnectionPassword = "conexion",
@@ -379,11 +385,12 @@ public sealed class WindowsAppTests : IDisposable
         api.RegisterAsync("PC-1", "Oficina", "x", "k", "Trabajo").GetAwaiter().GetResult();
         api.RegisterAsync("PC-2", "Casa", "x", "k").GetAwaiter().GetResult();
         api.RegisterAsync("PC-3", "Portatil", "x", "k", "Trabajo").GetAwaiter().GetResult();
-        api.LoginAsync(ServerHost.User, ServerHost.Pass).GetAwaiter().GetResult();
+        api.SignInAsync(ServerHost.User, ServerHost.Pass).GetAwaiter().GetResult();
         UiHooks.CreateHttp = _ => server.CreateClient();
         Sta.Run(() =>
         {
             var cfg = Config();
+            cfg.Session = api.Token;   // la de la vez anterior
             using var f = new MainForm(cfg) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), ShowInTaskbar = false };
             f.Show();
             var list = Sta.Field<ListBox>(f, "_list");
@@ -488,6 +495,71 @@ public sealed class WindowsAppTests : IDisposable
             Assert.Equal("Nadie está controlando este equipo", Sta.Field<Label>(f, "_sessionLabel").Text);
 
             // cerrar con la X esconde; «Salir» cierra de verdad
+            typeof(MainForm).GetField("_reallyExit", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f, true);
+            f.Close();
+        });
+    }
+
+    [Fact]
+    public void Gestor_PideUsuarioContrasenaYCodigo_YCierraLaSesion()
+    {
+        using var dir = new TempDir();
+        var users = new RemoteSocServer.UserStore(dir.File("admin.json"));
+        var password = users.NewAdminPassword();
+        using var server = ServerHost.Create(new Dictionary<string, string?> { ["Web:AdminFile"] = dir.File("admin.json") });
+        new RemoteSoc.Client.RemoteSocApiClient(server.CreateClient()).RegisterAsync("PC-1", "Oficina", "x", "k").GetAwaiter().GetResult();
+        UiHooks.CreateHttp = _ => server.CreateClient();
+        Sta.Run(() =>
+        {
+            var cfg = Config();
+            cfg.Session = "caducada";
+            cfg.Server = "https://localhost";
+            using var f = new MainForm(cfg) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), ShowInTaskbar = false };
+            f.Show();
+            var list = Sta.Field<ListBox>(f, "_list");
+            Sta.WaitFor(() => cfg.Session.Length == 0);
+            Assert.Equal("● Sin entrar", Sta.Field<Label>(f, "_statusPill").Text);
+            Assert.Equal("Entra con tu usuario para ver los equipos.", Sta.Field<Label>(f, "_empty").Text);
+            Assert.Empty(list.Items);
+
+            string? copied = null;
+            UiHooks.WriteClipboard = t => copied = t;
+            _dialogs.Enqueue(d =>
+            {
+                TextBox Box(string name) => Sta.All<TextBox>(d).Single(b => b.AccessibleName == name);
+                Button Named(string text) => Sta.All<Button>(d).Single(b => b.Text == text);
+                Label Error() => Sta.All<Label>(d).Single(l => l.AccessibleRole == AccessibleRole.Alert);
+                Assert.Equal(ServerHost.User, Box("Usuario").Text);
+                Named("Entrar").PerformClick();
+                Assert.Equal("Escribe el usuario y la contraseña.", Error().Text);
+                Box("Contraseña").Text = "mala";
+                Named("Entrar").PerformClick();
+                Sta.WaitFor(() => Error().Text.StartsWith("El usuario, la contraseña", StringComparison.Ordinal));
+                Sta.WaitFor(() => Named("Entrar").Enabled);
+                Box("Contraseña").Text = password;
+                Named("Entrar").PerformClick();
+                Sta.WaitFor(() => Box("Código de 6 cifras").Visible && Named("Entrar").Enabled);
+                Assert.False(Box("Contraseña").Visible);
+                Assert.NotNull(Sta.All<PictureBox>(d).Single().Image);
+                Named("Copiar la clave").PerformClick();
+                Assert.Equal(Box("Clave").Text.Replace(" ", ""), copied);
+                Named("Entrar").PerformClick();
+                Assert.Equal("Escribe el código.", Error().Text);
+                Box("Código de 6 cifras").Text = RemoteSocServer.Totp.Code(WebTests.FromBase32(copied!), RemoteSocServer.Totp.Step(DateTimeOffset.UtcNow));
+                Named("Entrar").PerformClick();
+            });
+            var enter = (Task)Sta.Call(f, "SignInAsync")!;
+            Sta.WaitFor(() => enter.IsCompleted);
+            enter.GetAwaiter().GetResult();
+            Sta.WaitFor(() => list.Items.Count == 2);   // el grupo y el equipo
+            Assert.Equal((ServerHost.User, 48), (cfg.User, cfg.Session.Length));
+
+            Answer(null, "Cerrar sesión");
+            Sta.Call(f, "OpenAccount");
+            Sta.WaitFor(() => list.Items.Count == 0 && cfg.Session.Length == 0);
+            Answer(null, "Cancelar");   // ya sin sesión, el mismo botón pide entrar
+            Sta.Call(f, "OpenAccount");
+            Assert.Empty(_dialogs);
             typeof(MainForm).GetField("_reallyExit", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f, true);
             f.Close();
         });
@@ -599,9 +671,12 @@ public sealed class WindowsAppTests : IDisposable
         UiHooks.CreateHttp = _ => new HttpClient(new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.InternalServerError))) { BaseAddress = new Uri("http://remotesoc.test") };
         Sta.Run(() =>
         {
-            using var f = new MainForm(Config()) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), ShowInTaskbar = false };
+            var cfg = Config();
+            cfg.Session = "abierta";   // un servidor que falla no cierra la sesión
+            using var f = new MainForm(cfg) { StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), ShowInTaskbar = false };
             f.Show();
-            Sta.WaitFor(() => Sta.Field<Label>(f, "_statusPill").Text == "● Reconectando…");
+            Sta.WaitFor(() => Sta.Field<Label>(f, "_hint").Text.StartsWith("No se llega al servidor", StringComparison.Ordinal));
+            Assert.Equal(("● Reconectando…", "abierta"), (Sta.Field<Label>(f, "_statusPill").Text, cfg.Session));
             var tick = (Task)Sta.Call(f, "TickAsync")!;
             Sta.WaitFor(() => tick.IsCompleted);
             Assert.Empty(Sta.Field<ListBox>(f, "_list").Items);

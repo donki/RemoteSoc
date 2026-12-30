@@ -22,7 +22,7 @@
   },
 
   "Web": {
-    "_comment": "Web de gestión en https://<este servidor>:<ApiPort>/. Al crear la contraseña de «admin» (RemoteSocServer.exe --new-web-password) contesta también a Internet y solo entra admin; antes, solo a la red local y a la VPN, con Api:User y Api:Password. LocalOnly = true la deja siempre en la red local.",
+    "_comment": "Web de gestión en https://<este servidor>:<ApiPort>/. Al crear la contraseña de «admin» (RemoteSocServer.exe --new-web-password) contesta también a Internet y solo entran los usuarios dados de alta en ella; antes, solo a la red local y a la VPN, con Api:User y Api:Password. LocalOnly = true la deja siempre en la red local.",
     "Enabled": true,
     "LocalOnly": false
   },

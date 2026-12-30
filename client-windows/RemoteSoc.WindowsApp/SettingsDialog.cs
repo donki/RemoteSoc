@@ -6,7 +6,7 @@ namespace RemoteSoc.WindowsApp;
 internal sealed class SettingsDialog : SocDialog
 {
     private readonly ClientConfig _cfg;
-    private readonly Field _server, _key, _cert, _user, _password, _connection, _alias, _group;
+    private readonly Field _server, _key, _cert, _connection, _alias, _group;
     private readonly LanguageButtons _language;
     private readonly CheckBox _allowTunnels;
 
@@ -16,8 +16,6 @@ internal sealed class SettingsDialog : SocDialog
         _server = new Field(L.T("Servidor (varias direcciones separadas por «;»: se usa la primera que conteste)"), cfg.Server, placeholder: "https://192.168.1.10:21114");
         _key = new Field(L.T("Clave de acceso del servidor"), cfg.AccessKey, secret: true);
         _cert = new Field(L.T("Huella SHA-256 del certificado del servidor"), cfg.ServerCertSha256);
-        _user = new Field(L.T("Usuario de gestión"), cfg.ApiUser);
-        _password = new Field(L.T("Contraseña de gestión"), cfg.ApiPassword, secret: true);
         _connection = new Field(L.T("Contraseña para controlar este equipo"), cfg.ConnectionPassword, secret: true);
         _alias = new Field(L.T("Nombre de este equipo"), cfg.Alias);
         _group = new Field(L.T("Grupo"), cfg.Group);
@@ -26,10 +24,7 @@ internal sealed class SettingsDialog : SocDialog
         _allowTunnels = new CheckBox { Text = L.T("Permitir túneles: quien controle este equipo podrá llegar a otros de su red"), Checked = cfg.AllowTunnels,
             Height = 48, ForeColor = Theme.Current.TextPrimary, BackColor = Color.Transparent };
 
-        var fields = new List<Control> { _server, _key, _cert };
-        if (cfg.IsManager) fields.AddRange([_user, _password]);
-        fields.AddRange([_connection, _allowTunnels, _alias, _group, Paragraph(L.T("Idioma"), 400, Theme.Hint, Theme.Current.TextSecondary), _language]);
-        Stack([.. fields]);
+        Stack(_server, _key, _cert, _connection, _allowTunnels, _alias, _group, Paragraph(L.T("Idioma"), 400, Theme.Hint, Theme.Current.TextSecondary), _language);
         AddButton(Glyphs.Save, L.T("Guardar"), ButtonKind.Primary, DialogResult.OK);
         AddButton(Glyphs.Cancel, L.T("Cancelar"), ButtonKind.Outline, DialogResult.Cancel);
         FormClosing += (_, e) => e.Cancel = DialogResult == DialogResult.OK && !HasValidServer();
@@ -47,11 +42,11 @@ internal sealed class SettingsDialog : SocDialog
     {
         using var d = new SettingsDialog(cfg);
         if (UiHooks.ShowDialog(d) != DialogResult.OK) return false;
+        // La sesión no se manda a otro servidor.
+        if ((cfg.Server, cfg.ServerCertSha256) != (d._server.Box.Text.Trim(), d._cert.Box.Text.Trim())) cfg.Session = "";
         cfg.Server = d._server.Box.Text.Trim();
         cfg.AccessKey = d._key.Box.Text.Trim();
         cfg.ServerCertSha256 = d._cert.Box.Text.Trim();
-        cfg.ApiUser = d._user.Box.Text.Trim();
-        cfg.ApiPassword = d._password.Box.Text;
         cfg.ConnectionPassword = d._connection.Box.Text;
         cfg.AllowTunnels = d._allowTunnels.Checked;
         if (d._alias.Box.Text.Trim() is { Length: > 0 } alias) cfg.Alias = alias;

@@ -6,7 +6,7 @@ namespace RemoteSocServer;
 
 /// <summary>
 /// Estado en memoria de RemoteSocServer: dispositivos registrados (con keep-alive), sesiones
-/// señalizadas pendientes de recoger por el agente, y tokens del API de gestión.
+/// señalizadas pendientes de recoger por el agente, y quién ha entrado.
 ///
 /// Es deliberadamente simple (un solo proceso, sin BD) para la Fase 1. La persistencia real
 /// (SQLite/SQL Server) se conecta detrás de esta misma interfaz más adelante.
@@ -26,9 +26,6 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
 
     private readonly ConcurrentDictionary<string, DeviceRecord> _devices = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<(SessionTicket Ticket, DateTimeOffset At)>> _pendingByDevice = new();
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _apiTokens = new(); // token -> caducidad
-    // Sesiones de la web, aparte: solo valen mientras no se renueve la contraseña con la que se entró.
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Expires, string Stamp)> _webTokens = new();
     // Grupos reasignados por un gestor. Tienen prioridad sobre el grupo que el equipo declara al
     // registrarse, y sobreviven a los re-registros (el equipo no puede "recuperar" su grupo solo).
     private readonly ConcurrentDictionary<string, string> _groupOverride = new();
@@ -36,61 +33,23 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
     public TimeSpan PeerTimeout { get; } =
         TimeSpan.FromSeconds(config.GetValue("Server:PeerTimeoutSecs", 300));
 
-    /// <summary>Un token sin usar caduca a este tiempo; cada uso lo renueva.</summary>
-    public static readonly TimeSpan TokenLifetime = TimeSpan.FromHours(12);
-
     // Vacío = que cada extremo use la misma dirección por la que llega al API. Así el mismo servidor
     // sirve a la vez por la VPN (IP de LAN) y por Internet (IP pública).
     private string RelayHost => config["Relay:Host"] ?? "";
     private int RelayPort => config.GetValue("Relay:Port", 21117);
 
-    // --- API de gestión ---
+    // --- Sesiones ---
 
-    public string? Login(LoginRequest req)
-    {
-        if (!IsApiUser(req)) return null;
+    /// <summary>Con qué nombre se guarda una sesión de la cuenta de la configuración (Api:User), que no es de nadie en concreto.</summary>
+    public const string Shared = "";
 
-        var token = RandomToken(24);
-        var now = clock.GetUtcNow();
-        foreach (var old in _apiTokens.Where(t => t.Value < now)) _apiTokens.TryRemove(old.Key, out _);
-        _apiTokens[token] = now + TokenLifetime;
-        return token;
-    }
+    /// <summary>Las de los programas y las de la web, aparte: una no sirve en el otro sitio.</summary>
+    public SessionTable ApiSessions { get; } = new(clock);
+    public SessionTable WebSessions { get; } = new(clock);
 
-    public bool IsApiTokenValid(string? token)
-    {
-        if (string.IsNullOrEmpty(token) || !_apiTokens.TryGetValue(token, out var expires)) return false;
-        var now = clock.GetUtcNow();
-        if (expires < now) { _apiTokens.TryRemove(token, out _); return false; }
-        _apiTokens[token] = now + TokenLifetime;
-        return true;
-    }
-
-    /// <summary>¿Es la cuenta de gestión? Sin credenciales configuradas no entra nadie (no hay usuario ni clave por defecto).</summary>
+    /// <summary>¿Es la cuenta de la configuración? Sin credenciales puestas no entra nadie (no hay usuario ni clave por defecto).</summary>
     public bool IsApiUser(LoginRequest req) =>
         config["Api:User"] is { Length: > 0 } user && config["Api:Password"] is { Length: > 0 } pass && SameText(req.User, user) & SameText(req.Password, pass);
-
-    // --- Sesiones de la web ---
-
-    public string OpenWeb(string stamp)
-    {
-        var token = RandomToken(24);
-        var now = clock.GetUtcNow();
-        foreach (var old in _webTokens.Where(t => t.Value.Expires < now || t.Value.Stamp != stamp)) _webTokens.TryRemove(old.Key, out _);
-        _webTokens[token] = (now + TokenLifetime, stamp);
-        return token;
-    }
-
-    public bool IsWebTokenValid(string? token, string stamp)
-    {
-        if (string.IsNullOrEmpty(token) || !_webTokens.TryGetValue(token, out var t)) return false;
-        var now = clock.GetUtcNow();
-        if (t.Expires < now || t.Stamp != stamp) { _webTokens.TryRemove(token, out _); return false; }
-        _webTokens[token] = (now + TokenLifetime, stamp);
-        return true;
-    }
-
-    public void CloseWeb(string? token) { if (token is not null) _webTokens.TryRemove(token, out _); }
 
     /// <summary>La clave de acceso es correcta, o el servidor no pide ninguna.</summary>
     public bool IsAccessKeyValid(string? key) =>

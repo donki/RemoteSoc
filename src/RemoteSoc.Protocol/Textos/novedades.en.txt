@@ -1,5 +1,7 @@
-# 2026.12.30.1
-Besides the password, your server web page asks for a one-time code from your authenticator app.
+# 2026.12.30.2
+Each person signs in with their user, password and a one-time code, on the web page and in the programs.
+Manage the users on your server web page: add, disable, delete or give a new password.
+The programs no longer store your password. They ask you to sign in again after 12 hours unused, after seven days or if the server restarts.
 # 2026.12.29.16
 Sign in to your server web page from the Internet too, with the user admin and its own password.
 “About”, what's new and a step-by-step guide on the web page, on Windows and on Android.

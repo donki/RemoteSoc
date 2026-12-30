@@ -28,19 +28,23 @@ release de este repositorio. Solo instalan paquetes con la firma de publicación
 
 ## Web de gestión
 
-En `https://<servidor>:<puerto de la API>/`, con el usuario `admin` y su contraseña: equipos conectados, grupos, ver la
+En `https://<servidor>:<puerto de la API>/`, con tu usuario: equipos conectados, grupos, usuarios, ver la
 contraseña de un equipo, exportarlas todas y controlar un equipo desde el navegador (imagen, ratón, teclado y portapapeles; sin
 archivos ni túneles). El navegador avisará de que el certificado es autofirmado: su huella es la que escribe `install-service.ps1`.
 
 - La contraseña de `admin` es aleatoria. La crea `install-service.ps1` la primera vez y se enseña solo entonces. Para poner otra:
   `RemoteSocServer.exe --new-web-password`, como administrador.
-- Además pide un código de un solo uso (TOTP). La primera vez que se entra se escanea el QR con una aplicación de códigos: conviene
-  hacerlo nada más instalar, porque lo pone quien entra primero. Si se pierde el móvil, se crea otra contraseña y se vuelve a poner.
+- **Usuarios**: `admin` da de alta a los demás en «Usuarios» y les entrega la contraseña, que solo se enseña una vez. Todos ven y
+  controlan todos los equipos; los administradores gestionan además los usuarios. Los mismos usuarios valen en los gestores de
+  Windows y Android.
+- Siempre se pide además un código de un solo uso (TOTP). La primera vez que se entra se pone la clave en una aplicación de códigos:
+  conviene hacerlo enseguida, porque lo pone quien entra primero. Si alguien pierde el móvil, se le da otra contraseña y vuelve
+  a ponerlo.
 - Con esa contraseña creada, la web contesta también a Internet. En `remotesoc-server-config.json`,
   `"Web": { "LocalOnly": true }` la deja en la red local y la VPN, y `"Enabled": false` la apaga. Un servidor que se
   actualiza desde una versión anterior no se abre a Internet hasta que se crea la contraseña.
 - Se puede usar en español o en inglés; «Acerca de» lleva la guía, las novedades y los textos legales.
-- Se pueden exportar las contraseñas de los equipos y los datos para entrar en el servidor. Lo exportado sale cifrado de una de
+- Se pueden exportar las contraseñas de los equipos y la dirección, la clave de acceso y la huella del servidor. Lo exportado sale cifrado de una de
   estas dos formas, y se importa con el botón de la llave del gestor o de Android (que también traen las contraseñas
   directamente del servidor):
   - **Para un solo dispositivo** (ECDH P-256 y AES-256-GCM): en él, botón de la llave, «Copiar el código de este dispositivo», y se
@@ -74,11 +78,14 @@ Windows.
 - Todo va cifrado: la API por HTTPS y cada sesión con su propio TLS de extremo a extremo entre los dos equipos (el
   relay solo ve bytes cifrados). Se comprueba la huella de los dos certificados.
 - Excepción: al controlar desde la web, quien habla con el equipo es el servidor, así que la imagen pasa por él descifrada.
-- Desde un programa hacen falta la clave de acceso del servidor, el usuario de gestión y la contraseña de conexión del
-  equipo. El servidor tiene las contraseñas de los equipos solo en memoria, mientras están conectados.
-- En la web hacen falta la contraseña de `admin` y un código de un solo uso. Quien entra puede ver las contraseñas de los
-  equipos. La de `admin` se genera al azar y el servidor solo guarda su derivada; el secreto de los códigos lo guarda
-  cifrado con ella.
+- Para ver y controlar equipos hacen falta el usuario, la contraseña y un código de un solo uso, en la web y en los programas; en
+  estos, además, la clave de acceso del servidor y la contraseña de conexión del equipo. Quien entra puede ver las contraseñas
+  de los equipos, que el servidor tiene solo en memoria mientras están conectados.
+- De cada usuario el servidor guarda la contraseña derivada (PBKDF2-SHA512) y el secreto de los códigos cifrado con ella. La
+  sesión caduca a las 12 horas sin uso, a los siete días o al reiniciar el servidor.
+- La cuenta de `Api:User` no pide código: solo sirve para publicar versiones y renovar la contraseña de `admin`. Mientras esté
+  marcada «Programas sin actualizar» en «Usuarios», también deja entrar a los programas anteriores a la 2026.12.30.2.
+- Un equipo que solo se deja controlar se registra con la clave de acceso, sin usuario: puede no haber nadie delante.
 - Tras varios intentos con claves o códigos malos, el servidor deja de contestar cinco minutos.
 - Las claves se guardan cifradas con la cuenta de Windows. Los servicios del servidor corren con una cuenta sin
   privilegios. El del remoto necesita la del sistema para llegar a la pantalla de inicio de sesión: es opcional, no enseña
@@ -100,7 +107,7 @@ La clave pública de la firma está en `src/RemoteSoc.Protocol/PackageSignature.
 
 ## Pruebas
 
-A 2026-12-30: **289 pruebas**, todas correctas (286 en una pasada normal; tres necesitan el relay compilado y corren
+A 2026-12-30: **293 pruebas**, todas correctas (290 en una pasada normal; tres necesitan el relay compilado y corren
 con `REMOTESOC_E2E_RELAY=1`). El banco tarda **unos 13 s**
 (`dotnet test --no-build`; 12 s con cobertura).
 

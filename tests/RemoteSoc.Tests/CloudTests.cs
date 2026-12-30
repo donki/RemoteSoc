@@ -59,7 +59,7 @@ public sealed class CloudTests
 
     private static ClientConfig Config(string id, string role = ClientRole.Manager) => new()
     {
-        DeviceId = id, Role = role, Alias = "alias " + id, Server = "https://s", AccessKey = "ak", ApiUser = role == ClientRole.Manager ? "u" : "", ApiPassword = role == ClientRole.Manager ? "p" : "",
+        DeviceId = id, Role = role, Alias = "alias " + id, Server = "https://s", AccessKey = "ak", User = role == ClientRole.Manager ? "u" : "", Session = "s",
         ConnectionPassword = "c-" + id, Tunnels = role == ClientRole.Manager ? [new("X", "nas", 443, 5000)] : [],
     };
 
@@ -82,7 +82,7 @@ public sealed class CloudTests
         Assert.DoesNotContain("c-A", cloud.File!, StringComparison.Ordinal);
 
         Assert.True(await new CloudConfig(fresh, account).RestoreAsync(Phrase));
-        Assert.Equal(("https://s", "ak", "u", "p"), (fresh.Server, fresh.AccessKey, fresh.ApiUser, fresh.ApiPassword));
+        Assert.Equal(("https://s", "ak", "u", ""), (fresh.Server, fresh.AccessKey, fresh.User, fresh.Session));
         Assert.Single(fresh.Tunnels);
         Assert.Equal("", fresh.ConnectionPassword);      // lo propio de A no pasa a B
 
@@ -90,7 +90,7 @@ public sealed class CloudTests
         await new CloudConfig(Config("C", ClientRole.Remote), account).SaveAsync(Phrase);
         var again = new ClientConfig { DeviceId = "A" };
         await new CloudConfig(again, account).RestoreAsync(Phrase);
-        Assert.Equal(("u", "c-A", "alias A", 1), (again.ApiUser, again.ConnectionPassword, again.Alias, again.Tunnels.Count));
+        Assert.Equal(("u", "c-A", "alias A", 1), (again.User, again.ConnectionPassword, again.Alias, again.Tunnels.Count));
     }
 
     [Fact]

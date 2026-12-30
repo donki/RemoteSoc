@@ -66,16 +66,22 @@ public sealed class SecurityTests
     public void La_sesion_de_gestion_caduca_sin_uso_y_se_renueva_al_usarla()
     {
         var clock = new ManualClock(T0);
-        var store = new RegistryStore(clock, new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["Api:User"] = "u", ["Api:Password"] = "p" }).Build());
-        var token = store.Login(new LoginRequest("u", "p"))!;
-        clock.Advance(RegistryStore.TokenLifetime - TimeSpan.FromMinutes(1));
-        Assert.True(store.IsApiTokenValid(token));
-        clock.Advance(RegistryStore.TokenLifetime - TimeSpan.FromMinutes(1));
-        Assert.True(store.IsApiTokenValid(token));
-        clock.Advance(RegistryStore.TokenLifetime + TimeSpan.FromMinutes(1));
-        Assert.False(store.IsApiTokenValid(token));
-        Assert.False(store.IsApiTokenValid(token));
+        var sessions = new SessionTable(clock);
+        bool Valid(string t) => sessions.UserOf(t, _ => "") is not null;
+        var token = sessions.Open("u", "");
+        clock.Advance(SessionTable.Idle - TimeSpan.FromMinutes(1));
+        Assert.True(Valid(token));
+        clock.Advance(SessionTable.Idle - TimeSpan.FromMinutes(1));
+        Assert.True(Valid(token));
+        clock.Advance(SessionTable.Idle + TimeSpan.FromMinutes(1));
+        Assert.False(Valid(token));
+        Assert.False(Valid(token));
+
+        // Aunque no se deje de usar, a los siete días hay que volver a entrar.
+        token = sessions.Open("u", "");
+        for (int h = 0; h < 7 * 24; h++) { clock.Advance(TimeSpan.FromHours(1)); Assert.True(Valid(token)); }
+        clock.Advance(TimeSpan.FromHours(1));
+        Assert.False(Valid(token));
     }
 
     [Fact]
@@ -385,7 +391,7 @@ public sealed class TextTests
             L.Use("es");
             Sta.Run(() =>
             {
-                var cfg = new ClientConfig { Server = "https://a", ApiUser = "u", Alias = "Equipo" };
+                var cfg = new ClientConfig { Server = "https://a", User = "u", Session = "s", Alias = "Equipo" };
                 UiHooks.DialogShown = f =>
                 {
                     var boxes = Sta.All<TextBox>(f).ToDictionary(b => b.AccessibleName!);
@@ -406,7 +412,7 @@ public sealed class TextTests
                     };
                 };
                 Assert.True(SettingsDialog.Edit(cfg));
-                Assert.Equal(("https://a:1;https://b:2", "llave", "Casa", "en", "u", "Equipo"), (cfg.Server, cfg.AccessKey, cfg.Group, cfg.Language, cfg.ApiUser, cfg.Alias));
+                Assert.Equal(("https://a:1;https://b:2", "llave", "Casa", "en", "u", "", "Equipo"), (cfg.Server, cfg.AccessKey, cfg.Group, cfg.Language, cfg.User, cfg.Session, cfg.Alias));
                 Assert.StartsWith("La dirección del servidor", Assert.Single(messages));
                 UiHooks.DialogShown = f => Sta.All<Button>(f).Single(b => b.Text == "Cancelar").PerformClick();
                 Assert.False(SettingsDialog.Edit(cfg));

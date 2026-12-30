@@ -55,18 +55,21 @@ public sealed class RegistryStoreTests
     public void Login_issues_distinct_valid_tokens_only_for_the_right_credentials()
     {
         var (s, _) = Make();
-        Assert.Null(s.Login(new LoginRequest("admin", "mala")));
-        Assert.Null(s.Login(new LoginRequest("Admin", "clave"))); // distingue mayúsculas
-        var t1 = s.Login(new LoginRequest("admin", "clave"));
-        var t2 = s.Login(new LoginRequest("admin", "clave"));
-        Assert.NotNull(t1);
+        Assert.False(s.IsApiUser(new LoginRequest("admin", "mala")));
+        Assert.False(s.IsApiUser(new LoginRequest("Admin", "clave"))); // distingue mayúsculas
+        Assert.True(s.IsApiUser(new LoginRequest("admin", "clave")));
+        string? User(string? token) => s.ApiSessions.UserOf(token, u => u == "ana" ? "sello" : null);
+        var t1 = s.ApiSessions.Open("ana", "sello");
+        var t2 = s.ApiSessions.Open("ana", "sello");
         Assert.NotEqual(t1, t2);
-        Assert.Equal(48, t1!.Length);
-        Assert.True(s.IsApiTokenValid(t1));
-        Assert.True(s.IsApiTokenValid(t2));
-        Assert.False(s.IsApiTokenValid(null));
-        Assert.False(s.IsApiTokenValid(""));
-        Assert.False(s.IsApiTokenValid(t1.ToUpperInvariant()));
+        Assert.Equal(48, t1.Length);
+        Assert.Equal(("ana", "ana"), (User(t1), User(t2)));
+        foreach (var bad in new[] { null, "", t1.ToUpperInvariant() }) Assert.Null(User(bad));
+        Assert.Null(s.WebSessions.UserOf(t1, _ => "sello"));   // la de un programa no vale en la web
+        s.ApiSessions.Close(t1);
+        Assert.Equal((null, "ana"), (User(t1), User(t2)));
+        Assert.Null(s.ApiSessions.UserOf(t2, _ => "otro sello"));   // contraseña nueva
+        Assert.Null(User(t2));
     }
 
     [Theory]
@@ -77,8 +80,8 @@ public sealed class RegistryStoreTests
     public void Without_configured_credentials_nobody_logs_in(string? user, string? pass)
     {
         var (s, _) = Make(new() { ["Api:User"] = user, ["Api:Password"] = pass });
-        Assert.Null(s.Login(new LoginRequest("", "")));
-        Assert.Null(s.Login(new LoginRequest("admin", "clave")));
+        Assert.False(s.IsApiUser(new LoginRequest("", "")));
+        Assert.False(s.IsApiUser(new LoginRequest("admin", "clave")));
     }
 
     [Fact]

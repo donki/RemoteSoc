@@ -185,8 +185,8 @@ public partial class MainActivity : Activity
         var server = AddField(layout, S.T("Servidor (varias direcciones, separadas por «;»)", "Server (several addresses, separated by “;”)"), _cfg.Server);
         var key = AddField(layout, S.T("Clave de acceso del servidor", "Server access key"), _cfg.AccessKey, secret: true);
         var cert = AddField(layout, S.T("Huella SHA-256 del certificado", "Certificate SHA-256 fingerprint"), _cfg.ServerCertSha256);
-        var user = AddField(layout, S.T("Usuario de gestión", "Management user"), _cfg.ApiUser);
-        var pass = AddField(layout, S.T("Contraseña de gestión", "Management password"), _cfg.ApiPassword, secret: true);
+        if (_cfg.Session.Length > 0)
+            dialog.AddAction(Resource.Drawable.ic_user, S.T($"Cerrar la sesión de «{_cfg.User}»", $"Sign out “{_cfg.User}”"), () => _ = SignOutAsync());
         var passwords = new Dictionary<string, string>();   // las que vengan en una configuración pegada
         var version = Label("RemoteSoc v" + AppVersion.Current, 12);
         version.SetPadding(0, Dp(12), 0, 0);
@@ -199,7 +199,7 @@ public partial class MainActivity : Activity
                 Toast.MakeText(this, S.T("Copia antes el texto de la configuración (el JSON que empieza por «{»).", "First copy the settings text (the JSON starting with “{”)."), ToastLength.Long)?.Show();
                 return;
             }
-            foreach (var (box, name) in new[] { (server, "Server"), (key, "AccessKey"), (cert, "ServerCertSha256"), (user, "ApiUser"), (pass, "ApiPassword") })
+            foreach (var (box, name) in new[] { (server, "Server"), (key, "AccessKey"), (cert, "ServerCertSha256") })
                 if (v.TryGetValue(name, out var text)) box.Text = text;
             passwords = AndroidConfig.ParsePasswords(clip.PrimaryClip?.GetItemAt(0)?.CoerceToText(this));
         });
@@ -207,11 +207,11 @@ public partial class MainActivity : Activity
         dialog.Show(S.T("Guardar", "Save"), () =>
         {
             if (ServerAddresses.Parse(server.Text).Count == 0) { server.Error = S.T("Escríbelo como https://IP:puerto", "Write it as https://IP:port"); server.RequestFocus(); return false; }
+            if ((_cfg.Server, _cfg.ServerCertSha256) != (server.Text!.Trim(), cert.Text!.Trim())) _cfg.Session = "";   // la sesión no se manda a otro servidor
             (_cfg.Server, _cfg.AccessKey, _cfg.ServerCertSha256) = (server.Text!.Trim(), key.Text!.Trim(), cert.Text!.Trim());
-            (_cfg.ApiUser, _cfg.ApiPassword) = (user.Text!.Trim(), pass.Text!);
             foreach (var (id, password) in passwords) _cfg.DevicePasswords[id] = password;
             _cfg.Save(this);
-            _api = null; // con lo nuevo, otro inicio de sesión
+            _api = null; // con lo nuevo, otra conexión
             _ = RefreshAsync();
             return true;
         });
@@ -221,7 +221,7 @@ public partial class MainActivity : Activity
 
     private static string Explain(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
     {
-        System.Net.HttpStatusCode.Unauthorized => S.T("El servidor no acepta las claves. Revísalas en Ajustes.", "The server rejects the credentials. Check them in Settings."),
+        System.Net.HttpStatusCode.Unauthorized => S.T("Tu sesión ha caducado. Entra otra vez.", "Your session has expired. Sign in again."),
         System.Net.HttpStatusCode.Forbidden => S.T("La contraseña de conexión no es correcta o el equipo se ha desconectado.", "The connection password is wrong or the computer has gone offline."),
         System.Net.HttpStatusCode.TooManyRequests => S.T("Demasiados intentos con claves erróneas. Espera cinco minutos.", "Too many attempts with wrong credentials. Wait five minutes."),
         _ => S.T("No se llega al servidor. Comprueba la red y la dirección en Ajustes.", "The server cannot be reached. Check the network and the address in Settings."),
@@ -231,11 +231,12 @@ public partial class MainActivity : Activity
     {
         try
         {
+            if (_cfg.Session.Length == 0) { NeedSignIn(expired: false); return; }
             _status.Text = S.T("Conectando…", "Connecting…");
             if (_api is null)
             {
                 var api = new RemoteSocApiClient(CreateHttp());
-                await api.LoginAsync(_cfg.ApiUser, _cfg.ApiPassword);
+                api.Resume(_cfg.Session);
                 _api = api;
             }
             _devices = (await _api.ListDevicesAsync()).Where(d => d.DeviceId != _deviceId && d.Kind != ClientKind.Gateway)   // el servidor no tiene pantalla
@@ -245,6 +246,7 @@ public partial class MainActivity : Activity
             _empty.Text = S.T("No hay ningún equipo conectado.", "No computers online.");
             _empty.Visibility = _devices.Count == 0 ? ViewStates.Visible : ViewStates.Gone;
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized) { NeedSignIn(expired: true); }
         catch (Exception ex)
         {
             global::Android.Util.Log.Warn("RemoteSoc", $"Sin lista de equipos: {ex}");

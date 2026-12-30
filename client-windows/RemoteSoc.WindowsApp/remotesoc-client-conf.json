@@ -9,8 +9,6 @@
   "RelayPort": 0,
   "DeviceId": "",
   "Alias": "",
-  "ApiUser": "",
-  "ApiPassword": "",
   "ConnectionPassword": "",
   "Role": "Manager"
 }

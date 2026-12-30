@@ -21,8 +21,7 @@ internal sealed class CloudProfile
     public string Server { get; set; } = "";
     public string AccessKey { get; set; } = "";
     public string ServerCertSha256 { get; set; } = "";
-    public string ApiUser { get; set; } = "";
-    public string ApiPassword { get; set; } = "";
+    public string User { get; set; } = "";
     public string Language { get; set; } = "";
     public List<TunnelRule> Tunnels { get; set; } = [];
     public Dictionary<string, Machine> Machines { get; set; } = [];
@@ -31,8 +30,8 @@ internal sealed class CloudProfile
     public void Take(ClientConfig c)
     {
         (Server, AccessKey, ServerCertSha256, Language) = (c.Server, c.AccessKey, c.ServerCertSha256, c.Language);
-        // Un remoto no tiene usuario de gestión ni túneles: no debe borrar los que guardó un gestor.
-        if (c.IsManager) (ApiUser, ApiPassword, Tunnels) = (c.ApiUser, c.ApiPassword, [.. c.Tunnels]);
+        // Un remoto no tiene usuario ni túneles: no debe borrar los que guardó un gestor.
+        if (c.IsManager) (User, Tunnels) = (c.User, [.. c.Tunnels]);
         Machines[c.DeviceId] = new() { Alias = c.Alias, Group = c.Group, ConnectionPassword = c.ConnectionPassword,
             ConfirmAccess = c.ConfirmAccess, AllowTunnels = c.AllowTunnels, AutoStart = c.AutoStart };
     }
@@ -41,7 +40,7 @@ internal sealed class CloudProfile
     public void Apply(ClientConfig c)
     {
         (c.Server, c.AccessKey, c.ServerCertSha256, c.Language) = (Server, AccessKey, ServerCertSha256, Language);
-        if (c.IsManager) (c.ApiUser, c.ApiPassword, c.Tunnels) = (ApiUser, ApiPassword, [.. Tunnels]);
+        if (c.IsManager) (c.User, c.Session, c.Tunnels) = (User, "", [.. Tunnels]);
         if (!Machines.TryGetValue(c.DeviceId, out var m)) return;
         (c.Alias, c.Group, c.ConnectionPassword) = (m.Alias, m.Group, m.ConnectionPassword);
         (c.ConfirmAccess, c.AllowTunnels, c.AutoStart) = (m.ConfirmAccess, m.AllowTunnels, m.AutoStart);

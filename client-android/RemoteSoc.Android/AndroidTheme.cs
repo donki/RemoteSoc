@@ -22,6 +22,7 @@ internal static class AndroidTheme
     public static readonly Color HeaderBad = Color.Rgb(0xFF, 0xC4, 0xC4);
     public static readonly Color Success = Color.Rgb(0x27, 0xAE, 0x60);
 
+    public static Color Danger(Context c) => IsDark(c) ? Color.Rgb(0xFF, 0xB4, 0xAB) : Color.Rgb(0xBA, 0x1A, 0x1A);
     public static Color PrimaryText(Context c) => IsDark(c) ? Color.Rgb(0xA9, 0xA3, 0xFF) : Primary;
     public static Color Bg(Context c) => IsDark(c) ? Color.Rgb(0x14, 0x13, 0x18) : Color.Rgb(0xF8, 0xF9, 0xFA);
     public static Color Surface(Context c) => IsDark(c) ? Color.Rgb(0x20, 0x1F, 0x27) : Color.White;

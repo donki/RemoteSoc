@@ -103,12 +103,12 @@ public sealed class WebTests
     public async Task Con_contrasena_de_admin_se_entra_desde_Internet_y_solo_con_esa_cuenta()
     {
         using var dir = new TempDir();
-        var admin = new WebAdmin(dir.File("admin.json"));
+        var admin = new UserStore(dir.File("admin.json"));
         await using var f = Server(("Web:Internet", "false"), ("Web:AdminFile", dir.File("admin.json")));   // sin IP de origen: cuenta como de fuera
         var http = Browser(f);
         Assert.Equal("RemoteSocServer up", await http.GetStringAsync("/"));
 
-        var password = admin.NewPassword();
+        var password = admin.NewAdminPassword();
         Assert.Equal(20, password.Length);
         Assert.DoesNotContain(password, File.ReadAllText(dir.File("admin.json")));
         Assert.Contains("id=\"login\"", await http.GetStringAsync("/"));
@@ -130,6 +130,7 @@ public sealed class WebTests
         var wrong = Enumerable.Range(0, 9).Select(i => i.ToString("D6")).First(c => Enumerable.Range(-2, 6).All(o => Totp.Code(secret, now + o) != c));
         Assert.Equal(HttpStatusCode.Unauthorized, (await Enter(wrong)).StatusCode);
         Assert.Equal(shown, (await (await Enter("")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("secret").GetString());
+        now = Totp.Step(DateTimeOffset.UtcNow);
         var good = Totp.Code(secret, now);
         Assert.Equal(HttpStatusCode.NoContent, (await Enter(good)).StatusCode);
         Assert.DoesNotContain(shown, File.ReadAllText(dir.File("admin.json")));
@@ -156,7 +157,7 @@ public sealed class WebTests
         Assert.False(admin.IsValid("admin", renewed));
     }
 
-    private static byte[] FromBase32(string text)
+    internal static byte[] FromBase32(string text)
     {
         var bits = string.Concat(text.Select(c => Convert.ToString("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".IndexOf(c), 2).PadLeft(5, '0')));
         return Enumerable.Range(0, bits.Length / 8).Select(i => Convert.ToByte(bits.Substring(i * 8, 8), 2)).ToArray();
@@ -183,27 +184,174 @@ public sealed class WebTests
     {
         using var dir = new TempDir();
         var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddDays(20000));
-        WebAdmin Open() => new(dir.File("admin.json"), clock);
+        UserStore Open() => new(dir.File("admin.json"), clock);
         var admin = Open();
-        var password = admin.NewPassword();
+        var password = admin.NewAdminPassword();
         var (first, secret) = admin.TryEnter("admin", password, null);
-        Assert.Equal(WebAdmin.SignIn.NeedsSetup, first);
+        Assert.Equal(UserStore.SignIn.NeedsSetup, first);
         clock.Advance(TimeSpan.FromMinutes(11));   // el que no se confirma caduca
         Assert.NotEqual(secret, admin.TryEnter("admin", password, null).NewSecret);
         secret = admin.TryEnter("admin", password, null).NewSecret!;
-        Assert.Equal(WebAdmin.SignIn.Ok, admin.TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);
+        Assert.Equal(UserStore.SignIn.Ok, admin.TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);
         clock.Advance(TimeSpan.FromMinutes(1));
-        Assert.Equal(WebAdmin.SignIn.NeedsCode, Open().TryEnter("admin", password, null).Result);
-        Assert.Equal(WebAdmin.SignIn.Wrong, Open().TryEnter("admin", "otra", Totp.Code(secret, Totp.Step(clock.Now))).Result);
-        Assert.Equal(WebAdmin.SignIn.Ok, Open().TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);
-        Assert.Equal(WebAdmin.SignIn.NeedsSetup, admin.TryEnter("admin", admin.NewPassword(), null).Result);
+        Assert.Equal(UserStore.SignIn.NeedsCode, Open().TryEnter("admin", password, null).Result);
+        Assert.Equal(UserStore.SignIn.Wrong, Open().TryEnter("admin", "otra", Totp.Code(secret, Totp.Step(clock.Now))).Result);
+        Assert.Equal(UserStore.SignIn.Ok, Open().TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);
+        Assert.Equal(UserStore.SignIn.NeedsSetup, admin.TryEnter("admin", admin.NewAdminPassword(), null).Result);
+    }
+
+    [Fact]
+    public void El_fichero_de_cuando_solo_habia_admin_conserva_contrasena_y_codigo()
+    {
+        using var dir = new TempDir();
+        var path = dir.File("admin.json");
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddDays(20000));
+        var users = new UserStore(path, clock);
+        var password = users.NewAdminPassword();
+        Assert.False(users.SharedAccount);   // en una instalación nueva no entra nadie sin código
+        var secret = users.TryEnter("admin", password, null).NewSecret!;
+        Assert.Equal(UserStore.SignIn.Ok, users.TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);
+        var now = JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetProperty("Users")[0];
+        File.WriteAllText(path, JsonSerializer.Serialize(new { Salt = now.GetProperty("Salt"), Hash = now.GetProperty("Hash"), Rounds = now.GetProperty("Rounds"), Totp = now.GetProperty("Totp") }));
+
+        users = new UserStore(path, clock);
+        Assert.True(users.SharedAccount);    // los programas de entonces siguen entrando hasta que se quite
+        Assert.Equal(new UserStore.User("admin", true, true, true), Assert.Single(users.List()));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(UserStore.SignIn.Ok, users.TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);
+        Assert.Equal(UserStore.SignIn.WrongCode, new UserStore(path, clock).TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);   // ni reiniciando vale dos veces
+        users.AllowSharedAccount(false);
+        Assert.False(new UserStore(path, clock).SharedAccount);
+    }
+
+    [Fact]
+    public void Cuentas_alta_acceso_contrasena_y_baja()
+    {
+        using var dir = new TempDir();
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddDays(20000));
+        var users = new UserStore(dir.File("admin.json"), clock);
+        Assert.Equal(UserStore.Change.NotFound, users.Add("ana", false).Result);   // la primera es admin
+        users.NewAdminPassword();
+        foreach (var bad in new[] { null, "", "  ", "con espacio", "a/b", "<b>", new string('a', 33) }) Assert.Equal(UserStore.Change.BadName, users.Add(bad, false).Result);
+        var (added, password) = users.Add(" Ana ", false);
+        Assert.Equal((UserStore.Change.Ok, UserStore.Change.Exists), (added, users.Add("ANA", true).Result));
+        Assert.Equal(["admin", "Ana"], users.List().Select(u => u.Name));
+
+        // No se puede dejar el servidor sin quien lo administre.
+        Assert.Equal(UserStore.Change.LastAdmin, users.SetAccess("admin", false, true));
+        Assert.Equal(UserStore.Change.LastAdmin, users.SetAccess("admin", true, false));
+        Assert.Equal(UserStore.Change.LastAdmin, users.Remove("admin"));
+
+        string Code(byte[] s) => Totp.Code(s, Totp.Step(clock.Now));
+        var secret = users.TryEnter("ana", password, "").NewSecret!;
+        Assert.Equal(UserStore.SignIn.Ok, users.TryEnter("ana", password, Code(secret)).Result);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        // Cambiar la propia conserva el código y cambia el sello de las sesiones.
+        var stamp = users.Stamp("ana");
+        Assert.False(users.ChangePassword("ana", "no es", "una contraseña nueva"));
+        Assert.False(users.ChangePassword("ana", password, "corta"));
+        Assert.True(users.ChangePassword("ana", password, "una contraseña nueva"));
+        Assert.NotEqual(stamp, users.Stamp("ana"));
+        Assert.Equal(UserStore.SignIn.Wrong, users.TryEnter("ana", password, Code(secret)).Result);
+        Assert.Equal(UserStore.SignIn.Ok, users.TryEnter("ana", "una contraseña nueva", Code(secret)).Result);
+
+        Assert.Equal(UserStore.Change.Ok, users.SetAccess("ana", true, false));
+        Assert.Null(users.Stamp("ana"));
+        Assert.False(users.IsValid("ana", "una contraseña nueva"));
+        var renewed = users.Renew("ana").Password;
+        Assert.False(users.IsValid("ana", renewed));   // sigue desactivada
+        Assert.Equal(UserStore.Change.LastAdmin, users.Remove("admin"));   // la otra administradora no puede entrar
+        Assert.Equal(UserStore.Change.Ok, users.SetAccess("ana", true, true));
+        Assert.Equal(UserStore.SignIn.NeedsSetup, users.TryEnter("ana", renewed, "").Result);
+        Assert.Equal(UserStore.Change.Ok, users.Remove("admin"));
+        Assert.Equal(UserStore.Change.NotFound, users.Remove("admin"));
+        Assert.Equal((UserStore.Change.NotFound, null), users.Renew("nadie"));
+    }
+
+    [Fact]
+    public async Task Usuarios_en_la_web_y_en_los_programas()
+    {
+        using var dir = new TempDir();
+        var users = new UserStore(dir.File("admin.json"));
+        var admin = users.NewAdminPassword();
+        await using var f = Server(("Web:AdminFile", dir.File("admin.json")));
+        Add(f, "A", "clave-de-a");
+        async Task<HttpClient> Enter(string user, string password)
+        {
+            var http = Browser(f);
+            var step = await (await http.PostAsJsonAsync("/web/login", new LoginRequest(user, password))).Content.ReadFromJsonAsync<LoginStep>();
+            Assert.Equal(HttpStatusCode.NoContent, (await http.PostAsJsonAsync("/web/login", new LoginRequest(user, password, Totp.Code(FromBase32(step!.Secret!), Totp.Step(DateTimeOffset.UtcNow))))).StatusCode);
+            return http;
+        }
+        RemoteSocApiClient Program()
+        {
+            var http = f.CreateClient();
+            http.DefaultRequestHeaders.Add(ApiHeaders.AccessKey, "clave-acceso");
+            return new RemoteSocApiClient(http);
+        }
+        static async Task Refused(Task call) => Assert.Equal(HttpStatusCode.Unauthorized, (await Assert.ThrowsAsync<HttpRequestException>(() => call)).StatusCode);
+
+        var boss = await Enter("admin", admin);
+        Assert.Equal(HttpStatusCode.BadRequest, (await boss.PostAsJsonAsync("/web/users", new { name = "a b", admin = false })).StatusCode);
+        var password = await (await boss.PostAsJsonAsync("/web/users", new { name = "ana", admin = false })).Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.Conflict, (await boss.PostAsJsonAsync("/web/users", new { name = "Ana", admin = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await boss.PostAsJsonAsync("/web/users/admin/delete", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await boss.PostAsJsonAsync("/web/users/nadie/access", new { admin = true, enabled = true })).StatusCode);
+
+        // Desde un programa: contraseña, código y a la lista.
+        var program = Program();
+        await Refused(program.SignInAsync("ana", "mala"));
+        var setup = await program.SignInAsync("ana", password);
+        var secret = FromBase32(setup!.Secret!);
+        Assert.Contains("RemoteSoc:ana%40", setup.Uri);
+        Assert.Equal(setup.Qr!.Length, setup.Qr[0].Length);
+        await Refused(program.ListDevicesAsync());
+        var step = Totp.Step(DateTimeOffset.UtcNow);
+        Assert.Null(await program.SignInAsync("ana", password, Totp.Code(secret, step)));
+        Assert.Equal("A", Assert.Single(await program.ListDevicesAsync()).DeviceId);
+        Assert.Null((await Program().SignInAsync("ana", password))!.Secret);   // la siguiente vez solo pide el código
+
+        // Quien no administra usa los equipos pero no toca las cuentas, ni se lleva la cuenta de mantenimiento.
+        var ana = Browser(f);
+        Assert.Equal(HttpStatusCode.NoContent, (await ana.PostAsJsonAsync("/web/login", new LoginRequest("ana", password, Totp.Code(secret, step + 1)))).StatusCode);
+        var seen = await ana.GetFromJsonAsync<JsonElement>("/web/devices");
+        Assert.Equal(("ana", false), (seen.GetProperty("user").GetString(), seen.GetProperty("admin").GetBoolean()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await ana.GetAsync("/web/users")).StatusCode);
+        foreach (var path in new[] { "users", "users/admin/password", "users/ana/access", "users/admin/delete", "shared" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await ana.PostAsJsonAsync("/web/" + path, new { name = "x", admin = true, enabled = true, allowed = true })).StatusCode);
+        Assert.DoesNotContain(ServerHost.Pass, ConfigVault.Decrypt(await (await ana.PostAsJsonAsync("/web/export", new { passphrase = Phrase, includeServer = true })).Content.ReadAsStringAsync(), Phrase));
+
+        // La cuenta de la configuración: solo mantenimiento, salvo que se deje entrar a los programas antiguos.
+        var old = f.CreateClient();
+        old.DefaultRequestHeaders.Add(ApiHeaders.AccessKey, "clave-acceso");
+        await Refused(Program().SignInAsync(ServerHost.User, ServerHost.Pass));
+        var token = (await (await old.PostAsJsonAsync("/api/login", new { user = ServerHost.User, password = ServerHost.Pass })).Content.ReadFromJsonAsync<LoginResponse>())!.ApiToken;
+        old.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await old.GetAsync("/api/devices")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await boss.PostAsJsonAsync("/web/shared", new { allowed = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await old.GetAsync("/api/devices")).StatusCode);
+        using var maintenance = new HttpRequestMessage(HttpMethod.Post, "/api/web-password") { Headers = { Authorization = new("Bearer", program.Token) } };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await old.SendAsync(maintenance)).StatusCode);
+
+        // Cambiar la propia cierra las demás sesiones, no esta; desactivar las cierra todas.
+        Assert.Equal(HttpStatusCode.Forbidden, (await ana.PostAsJsonAsync("/web/me/password", new { current = "no", password = "una contraseña nueva" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ana.PostAsJsonAsync("/web/me/password", new { current = password, password = "corta" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await ana.PostAsJsonAsync("/web/me/password", new { current = password, password = "una contraseña nueva" })).StatusCode);
+        await Refused(program.ListDevicesAsync());
+        Assert.Equal(HttpStatusCode.OK, (await ana.GetAsync("/web/devices")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await boss.PostAsJsonAsync("/web/users/ana/access", new { admin = true, enabled = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ana.GetAsync("/web/devices")).StatusCode);
+        Assert.Equal(20, (await (await boss.PostAsJsonAsync("/web/users/ana/password", new { })).Content.ReadAsStringAsync()).Length);
+        Assert.Equal(HttpStatusCode.NoContent, (await boss.PostAsJsonAsync("/web/users/ana/delete", new { })).StatusCode);
+        Assert.Equal("admin", Assert.Single((await boss.GetFromJsonAsync<JsonElement>("/web/users")).GetProperty("users").EnumerateArray()).GetProperty("name").GetString());
     }
 
     [Fact]
     public async Task Con_admin_tambien_se_puede_dejar_solo_en_la_red_propia()
     {
         using var dir = new TempDir();
-        new WebAdmin(dir.File("admin.json")).NewPassword();
+        new UserStore(dir.File("admin.json")).NewAdminPassword();
         await using var f = Server(("Web:Internet", "false"), ("Web:LocalOnly", "true"), ("Web:AdminFile", dir.File("admin.json")));
         Assert.Equal("RemoteSocServer up", await Browser(f).GetStringAsync("/"));
     }
@@ -302,15 +450,15 @@ public sealed class WebTests
         Assert.False(export.HasServer());
         Assert.Equal("", export.AccessKey);
 
-        var cfg = new ClientConfig { DeviceId = "YO", Server = "https://10.0.0.1:1", ApiPassword = "vieja" };
+        var cfg = new ClientConfig { DeviceId = "YO", Server = "https://10.0.0.1:1", Session = "vieja" };
         Assert.Equal(1, cfg.Import(export));   // la de este equipo no cuenta
-        Assert.Equal(("clave-de-a", "vieja"), (cfg.DevicePasswords["A"], cfg.ApiPassword));
+        Assert.Equal(("clave-de-a", "vieja"), (cfg.DevicePasswords["A"], cfg.Session));
         Assert.DoesNotContain("YO", cfg.DevicePasswords.Keys);
 
         var all = ConfigExport.Open(await (await http.PostAsJsonAsync("/web/export", new { passphrase = Phrase, includeServer = true })).Content.ReadAsStringAsync(), Phrase);
-        Assert.Equal((Origin, "clave-acceso", ServerHost.User, ServerHost.Pass, 64), (all.Server, all.AccessKey, all.ApiUser, all.ApiPassword, all.ServerCertSha256.Length));
+        Assert.Equal((Origin, "clave-acceso", 64), (all.Server, all.AccessKey, all.ServerCertSha256.Length));
         cfg.Import(all);
-        Assert.Equal(("https://10.0.0.1:1", "clave-acceso", ServerHost.Pass), (cfg.Server, cfg.AccessKey, cfg.ApiPassword));
+        Assert.Equal(("https://10.0.0.1:1", "clave-acceso", ""), (cfg.Server, cfg.AccessKey, cfg.Session));
         var fresh = new ClientConfig { DeviceId = "NUEVO" };
         fresh.Import(all);
         Assert.Equal(Origin, fresh.Server);
@@ -333,7 +481,7 @@ public sealed class WebTests
         Assert.True(ConfigSeal.IsSealed(file));
 
         var export = ConfigExport.OpenSealed(file, mine);
-        Assert.Equal((Origin, "clave-acceso", ServerHost.Pass, "clave-de-a"), (export.Server, export.AccessKey, export.ApiPassword, export.DevicePasswords["A"]));
+        Assert.Equal((Origin, "clave-acceso", "clave-de-a"), (export.Server, export.AccessKey, export.DevicePasswords["A"]));
         using var devices = JsonDocument.Parse(await http.GetStringAsync("/web/devices"));
         Assert.Equal(devices.RootElement.GetProperty("fingerprint").GetString(), export.SignedBy);   // la que enseña la web
         Assert.True(export.NeedsConfirmation(""));
@@ -376,7 +524,7 @@ public sealed class WebTests
         await api.RegisterAsync("A", "a", "clave-de-a", "pk", sharePassword: true);
         await api.RegisterAsync("B", "b", "clave-de-b", "pk");
         await Assert.ThrowsAsync<HttpRequestException>(() => api.ListPasswordsAsync());
-        await api.LoginAsync(ServerHost.User, ServerHost.Pass);
+        await api.SignInAsync(ServerHost.User, ServerHost.Pass);
         Assert.Equal(new Dictionary<string, string> { ["A"] = "clave-de-a" }, await api.ListPasswordsAsync());
     }
 
@@ -414,7 +562,7 @@ public sealed class WebTests
         Add(f, "A", "clave-de-a", cert: SelfSignedCert.Fingerprint(cert));
         Add(f, "RED", "x", kind: ClientKind.Gateway);
         var store = f.Services.GetRequiredService<RegistryStore>();
-        var token = store.OpenWeb("");
+        var token = store.WebSessions.Open(RegistryStore.Shared, "");
 
         await Assert.ThrowsAnyAsync<Exception>(() => Connect(f, "A", null, Origin, ct));
         await Assert.ThrowsAnyAsync<Exception>(() => Connect(f, "A", token, "https://otra.example", ct));
@@ -474,7 +622,7 @@ public sealed class WebTests
         using var dir = new TempDir();
         await using var f = Server(("Relay:Port", relay.Port().ToString()));
         Add(f, "A", "clave-de-a", cert: new string('a', 64));
-        var token = f.Services.GetRequiredService<RegistryStore>().OpenWeb("");
+        var token = f.Services.GetRequiredService<RegistryStore>().WebSessions.Open(RegistryStore.Shared, "");
         using var browser = await Connect(f, "A", token, Origin, limit.Token);
         using var tcp = await relay.AcceptTcpClientAsync(limit.Token);
         await tcp.GetStream().ReadExactlyAsync(new byte[RelayProtocol.HandshakeSize], limit.Token);

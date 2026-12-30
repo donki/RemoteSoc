@@ -112,7 +112,7 @@ public sealed class PackagePublisherTests : IDisposable
         var http = server.CreateClient();
         const string url = "/api/update/publish?platform=windows&version=2026.12.30.1&signature=AAAA";
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.PostAsync(url, new ByteArrayContent(_package))).StatusCode);
-        await new RemoteSocApiClient(http).LoginAsync(ServerHost.User, ServerHost.Pass);
+        await new RemoteSocApiClient(http).SignInAsync(ServerHost.User, ServerHost.Pass);
         Assert.Equal(HttpStatusCode.Forbidden, (await http.PostAsync(url, new ByteArrayContent(_package))).StatusCode);
     }
 
@@ -134,7 +134,7 @@ public sealed class GatewayTests
         {
             using var server = ServerHost.Create(settings);
             var api = new RemoteSocApiClient(server.CreateClient());
-            await api.LoginAsync(ServerHost.User, ServerHost.Pass);
+            await api.SignInAsync(ServerHost.User, ServerHost.Pass);
             await Task.Delay(300);
             Assert.Empty(await api.ListDevicesAsync());
         }
@@ -152,7 +152,7 @@ public sealed class GatewayTests
             ["Relay:Port"] = relayPort.ToString(), ["Gateway:Enabled"] = "true", ["Gateway:Password"] = "de-la-red", ["Gateway:Alias"] = "Oficina",
         });
         var api = new RemoteSocApiClient(server.CreateClient());
-        await api.LoginAsync(ServerHost.User, ServerHost.Pass);
+        await api.SignInAsync(ServerHost.User, ServerHost.Pass);
         DeviceInfo? gateway = null;
         for (int i = 0; gateway is null && i < 50; i++) { gateway = (await api.ListDevicesAsync()).SingleOrDefault(); await Task.Delay(100); }
         Assert.Equal((ClientKind.Gateway, "Oficina"), (gateway!.Kind, gateway.Alias));

@@ -12,8 +12,8 @@ namespace RemoteSocServer;
 
 /// <summary>
 /// La web de gestión: equipos conectados, grupos, contraseñas, exportarlas cifradas y controlar un equipo
-/// desde el navegador. De fábrica solo contesta a la red propia y se entra con la cuenta de gestión; al crear la
-/// contraseña de «admin» (<see cref="WebAdmin"/>) se abre también a Internet y solo entra esa cuenta.
+/// desde el navegador. De fábrica solo contesta a la red propia y se entra con la cuenta de la configuración; al crear la
+/// contraseña de «admin» se abre también a Internet y solo entran los usuarios (<see cref="UserStore"/>), que gestiona quien es administrador.
 /// <para>En una sesión abierta desde aquí el servidor hace de controlador, así que la imagen pasa por él
 /// descifrada; entre dos programas sigue yendo cifrada de extremo a extremo.</para>
 /// </summary>
@@ -24,11 +24,13 @@ internal static class WebConsole
     private const int MaxBrowserMessage = 1024 * 1024;
 
     private sealed record Device(string Id, string Alias, string Group, string Kind, string Address, bool HasPassword);
-    private sealed record DeviceList(string Version, string User, string Fingerprint, IEnumerable<Device> Devices);
+    private sealed record DeviceList(string Version, string User, bool Admin, bool Personal, string Fingerprint, IEnumerable<Device> Devices);
     private sealed record Texts(string Version, string Source, string Contact, IReadOnlyList<TextSection> News, IReadOnlyList<TextSection> Legal);
-    private sealed record WebLogin(string? User, string? Password, string? Code);
-    /// <summary>Falta el código; en la primera entrada, con lo que hay que poner en la aplicación de códigos.</summary>
-    private sealed record SecondStep(string? Secret = null, string? Uri = null, IEnumerable<string>? Qr = null);
+    private sealed record UserList(string Me, bool SharedAccount, IEnumerable<UserStore.User> Users);
+    private sealed record NewUser(string? Name, bool Admin);
+    private sealed record Access(bool Admin, bool Enabled);
+    private sealed record Shared(bool Allowed);
+    private sealed record OwnPassword(string? Current, string? Password);
     private sealed record GroupRequest(string? Group);
     private sealed record ExportRequest(string? Passphrase, string? PublicKey, bool IncludeServer);
 
@@ -36,16 +38,22 @@ internal static class WebConsole
     {
         var log = app.Logger;
         var config = app.Configuration;
-        var admin = app.Services.GetRequiredService<WebAdmin>();
-        string UserName() => admin.Exists ? WebAdmin.User : config["Api:User"] ?? "";
+        var users = app.Services.GetRequiredService<UserStore>();
+        // La cuenta de la configuración solo vale aquí mientras no haya usuarios.
+        string? Stamp(string user) => user == RegistryStore.Shared ? users.Exists ? null : "" : users.Stamp(user);
+        string? UserOf(HttpContext ctx) => ctx.RequestServices.GetRequiredService<RegistryStore>().WebSessions.UserOf(ctx.Request.Cookies[Cookie], Stamp);
+        string Me(HttpContext ctx) => ctx.Items[Cookie] as string ?? "";
+        string NameOf(HttpContext ctx) => Me(ctx) is { Length: > 0 } user ? user : config["Api:User"] ?? "";
+        void OpenSession(HttpContext ctx, RegistryStore store, string user) => ctx.Response.Cookies.Append(Cookie, store.WebSessions.Open(user, Stamp(user) ?? ""),
+            new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/web" });
         app.UseWebSockets();
 
-        app.MapGet("/", (HttpContext ctx) => Allowed(ctx, config, admin) ? Page(ctx, "index.html", "text/html; charset=utf-8") : Results.Text("RemoteSocServer up"));
+        app.MapGet("/", (HttpContext ctx) => Allowed(ctx, config, users) ? Page(ctx, "index.html", "text/html; charset=utf-8") : Results.Text("RemoteSocServer up"));
 
         var web = app.MapGroup("/web").AddEndpointFilter(async (c, next) =>
         {
             var ctx = c.HttpContext;
-            if (!Allowed(ctx, config, admin)) return Results.NotFound();
+            if (!Allowed(ctx, config, users)) return Results.NotFound();
             Harden(ctx);
             // Otra página no puede usar la sesión abierta en este navegador.
             if ((ctx.Request.Method != HttpMethods.Get || ctx.WebSockets.IsWebSocketRequest) && !SameOrigin(ctx.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -55,36 +63,26 @@ internal static class WebConsole
         web.MapGet("/app.css", (HttpContext ctx) => Page(ctx, "app.css", "text/css; charset=utf-8"));
         web.MapGet("/icon.png", (HttpContext ctx) => Page(ctx, "icon.png", "image/png"));
 
-        web.MapPost("/login", (WebLogin req, HttpContext ctx, RegistryStore store, AttemptLimiter limiter) =>
+        web.MapPost("/login", (LoginRequest req, HttpContext ctx, RegistryStore store, AttemptLimiter limiter) =>
         {
-            var ip = Address(ctx)?.ToString();
-            // Los códigos fallados cuentan también juntos: con la contraseña, cambiar de IP no da más intentos.
-            if (limiter.IsBlocked(ip) || !string.IsNullOrWhiteSpace(req.Code) && limiter.IsBlocked(CodeAttempts)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
-            var (result, secret) = admin.Exists ? admin.TryEnter(req.User?.Trim(), req.Password, req.Code)
-                : (store.IsApiUser(new LoginRequest(req.User ?? "", req.Password ?? "")) ? WebAdmin.SignIn.Ok : WebAdmin.SignIn.Wrong, null);
-            if (result == WebAdmin.SignIn.NeedsCode) return Results.Ok(new SecondStep());
-            if (result == WebAdmin.SignIn.NeedsSetup) return Results.Ok(Setup(secret!, ctx.Request.Host.Host));
-            if (result != WebAdmin.SignIn.Ok)
-            {
-                limiter.Failed(ip);
-                if (result == WebAdmin.SignIn.WrongCode) limiter.Failed(CodeAttempts);
-                log.LogWarning("Web: entrada RECHAZADA para '{User}' desde {Ip}", req.User, ip);
-                return Results.Unauthorized();
-            }
-            limiter.Succeeded(ip);
-            limiter.Succeeded(CodeAttempts);
-            log.LogInformation("Web: entra '{User}' desde {Ip}", req.User, ip);
-            ctx.Response.Cookies.Append(Cookie, store.OpenWeb(admin.Stamp), new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/web" });
+            // En la web la cuenta de la configuración deja de valer en cuanto hay usuarios: se marca como entrada de persona.
+            var (user, step, refused) = SignIn(ctx, req with { Code = req.Code ?? "" }, store, users, limiter, log);
+            if (step is not null) return Results.Ok(step);
+            if (refused is not null) return refused;
+            OpenSession(ctx, store, user!);
             return Results.NoContent();
         });
 
         var signedIn = web.MapGroup("").AddEndpointFilter(async (c, next) =>
-            c.HttpContext.RequestServices.GetRequiredService<RegistryStore>().IsWebTokenValid(c.HttpContext.Request.Cookies[Cookie], admin.Stamp)
-                ? await next(c) : Results.Unauthorized());
+        {
+            if (UserOf(c.HttpContext) is not { } user) return Results.Unauthorized();
+            c.HttpContext.Items[Cookie] = user;
+            return await next(c);
+        });
 
         signedIn.MapPost("/logout", (HttpContext ctx, RegistryStore store) =>
         {
-            store.CloseWeb(ctx.Request.Cookies[Cookie]);
+            store.WebSessions.Close(ctx.Request.Cookies[Cookie]);
             ctx.Response.Cookies.Delete(Cookie, new CookieOptions { Path = "/web", Secure = true });
             return Results.NoContent();
         });
@@ -93,10 +91,10 @@ internal static class WebConsole
         signedIn.MapGet("/texts/{language}", (string language) => Results.Ok(new Texts(AppVersion.Current, AppTexts.SourceUrl, AppTexts.ContactEmail,
             AppTexts.News(language), AppTexts.Legal(language))));
 
-        signedIn.MapGet("/devices", (RegistryStore store, X509Certificate2 certificate) =>
+        signedIn.MapGet("/devices", (HttpContext ctx, RegistryStore store, X509Certificate2 certificate) =>
         {
             var known = store.Passwords();
-            return Results.Ok(new DeviceList(AppVersion.Current, UserName(), SelfSignedCert.Fingerprint(certificate), store.ListOnline()
+            return Results.Ok(new DeviceList(AppVersion.Current, NameOf(ctx), users.Find(Me(ctx)) is { IsAdmin: true }, users.Exists, SelfSignedCert.Fingerprint(certificate), store.ListOnline()
                 .Select(d => new Device(d.DeviceId, d.Alias, d.Group, d.Kind, d.Address, known.ContainsKey(d.DeviceId)))));
         });
 
@@ -107,7 +105,7 @@ internal static class WebConsole
         signedIn.MapPost("/devices/{id}/password", (string id, HttpContext ctx, RegistryStore store) =>
         {
             if (!store.Passwords().TryGetValue(id, out var password)) return Results.NotFound();
-            log.LogInformation("Web: contraseña de {DeviceId} consultada desde {Ip}", id, Address(ctx));
+            log.LogInformation("Web: contraseña de {DeviceId} consultada por '{User}' desde {Ip}", id, NameOf(ctx), Address(ctx));
             return Results.Text(password);
         });
 
@@ -116,15 +114,68 @@ internal static class WebConsole
             // Con el código de un cliente solo lo abre ese cliente; si no, con una frase.
             bool forClient = !string.IsNullOrWhiteSpace(req.PublicKey);
             if (!forClient && (req.Passphrase ?? "").Length < MinPassphrase) return Results.BadRequest();
+            // La cuenta de la configuración no se exporta: cada persona entra en los programas con la suya.
             var export = new ConfigExport { DevicePasswords = store.Passwords() };
             if (req.IncludeServer)
-                (export.Server, export.AccessKey, export.ServerCertSha256, export.ApiUser, export.ApiPassword) =
-                    ($"https://{ctx.Request.Host}", config["Server:AccessKey"] ?? "", SelfSignedCert.Fingerprint(certificate), config["Api:User"] ?? "", config["Api:Password"] ?? "");
+                (export.Server, export.AccessKey, export.ServerCertSha256) = ($"https://{ctx.Request.Host}", config["Server:AccessKey"] ?? "", SelfSignedCert.Fingerprint(certificate));
             string file;
             try { file = forClient ? export.EncryptFor(req.PublicKey!, certificate) : export.Encrypt(req.Passphrase!); }
             catch (CryptographicException) { return Results.BadRequest(); }   // no es el código de un cliente
-            log.LogWarning("Web: exportadas las contraseñas de {Count} equipos (con los datos del servidor: {Server}) desde {Ip}", export.DevicePasswords.Count, req.IncludeServer, Address(ctx));
+            log.LogWarning("Web: '{User}' exporta las contraseñas de {Count} equipos (con los datos del servidor: {Server}) desde {Ip}", NameOf(ctx), export.DevicePasswords.Count, req.IncludeServer, Address(ctx));
             return Results.File(System.Text.Encoding.UTF8.GetBytes(file), "application/octet-stream", "remotesoc.socconf");
+        });
+
+        // --- Usuarios ---
+
+        // La contraseña propia, sin perder el código. Las demás sesiones de esa cuenta se cierran.
+        signedIn.MapPost("/me/password", (OwnPassword req, HttpContext ctx, RegistryStore store, AttemptLimiter limiter) =>
+        {
+            var ip = Address(ctx)?.ToString();
+            if (limiter.IsBlocked(ip)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            if ((req.Password ?? "").Length < UserStore.MinPassword) return Results.BadRequest();
+            if (!users.ChangePassword(Me(ctx), req.Current, req.Password)) { limiter.Failed(ip); return Results.StatusCode(StatusCodes.Status403Forbidden); }
+            log.LogWarning("Web: '{User}' cambia su contraseña desde {Ip}", Me(ctx), ip);
+            OpenSession(ctx, store, Me(ctx));
+            return Results.NoContent();
+        });
+
+        var manage = signedIn.MapGroup("/users").AddEndpointFilter(async (c, next) =>
+            users.Find(Me(c.HttpContext)) is { IsAdmin: true, Enabled: true } ? await next(c) : Results.StatusCode(StatusCodes.Status403Forbidden));
+
+        IResult Done(HttpContext ctx, string what, string name, UserStore.Change result, string? password = null)
+        {
+            log.LogWarning("Web: '{User}' {What} '{Name}' desde {Ip}: {Result}", Me(ctx), what, name, Address(ctx), result);
+            return result switch
+            {
+                UserStore.Change.Ok => password is null ? Results.NoContent() : Results.Text(password),   // se enseña esta única vez
+                UserStore.Change.NotFound => Results.NotFound(),
+                UserStore.Change.BadName => Results.BadRequest(),
+                _ => Results.Conflict(),
+            };
+        }
+
+        manage.MapGet("", (HttpContext ctx) => Results.Ok(new UserList(Me(ctx), users.SharedAccount, users.List())));
+        manage.MapPost("", (NewUser req, HttpContext ctx) =>
+        {
+            var (result, password) = users.Add(req.Name, req.Admin);
+            return Done(ctx, req.Admin ? "da de alta como administrador a" : "da de alta a", req.Name ?? "", result, password);
+        });
+        manage.MapPost("/{name}/password", (string name, HttpContext ctx) =>
+        {
+            var (result, password) = users.Renew(name);
+            return Done(ctx, "renueva la contraseña de", name, result, password);
+        });
+        manage.MapPost("/{name}/access", (string name, Access req, HttpContext ctx) =>
+            Done(ctx, $"deja (administra: {req.Admin}, puede entrar: {req.Enabled}) a", name, users.SetAccess(name, req.Admin, req.Enabled)));
+        manage.MapPost("/{name}/delete", (string name, HttpContext ctx) => Done(ctx, "borra a", name, users.Remove(name)));
+
+        // La cuenta que comparten los programas anteriores a los usuarios, que no pide código.
+        signedIn.MapPost("/shared", (Shared req, HttpContext ctx) =>
+        {
+            if (users.Find(Me(ctx)) is not { IsAdmin: true }) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            users.AllowSharedAccount(req.Allowed);
+            log.LogWarning("Web: '{User}' deja la cuenta compartida en {Allowed} desde {Ip}", Me(ctx), req.Allowed, Address(ctx));
+            return Results.NoContent();
         });
 
         // Con HTTP/2 el navegador abre el WebSocket con CONNECT; con HTTP/1.1, con GET.
@@ -132,10 +183,16 @@ internal static class WebConsole
         {
             if (!ctx.WebSockets.IsWebSocketRequest) return Results.BadRequest();
             var ip = Address(ctx);
-            if (store.CreateWebSession($"WEB {UserName()} ({ip})", id) is not { } ticket) return Results.NotFound();
-            log.LogInformation("Web: control de {DeviceId} desde {Ip} (sesión {Session})", id, ip, ticket.SessionId);
+            if (store.CreateWebSession($"WEB {NameOf(ctx)} ({ip})", id) is not { } ticket) return Results.NotFound();
+            log.LogInformation("Web: '{User}' controla {DeviceId} desde {Ip} (sesión {Session})", NameOf(ctx), id, ip, ticket.SessionId);
             using var browser = await ctx.WebSockets.AcceptWebSocketAsync();
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, life.ApplicationStopping);
+            // Si se le quita el acceso mientras controla un equipo, se corta.
+            _ = Task.Run(async () =>
+            {
+                try { while (UserOf(ctx) is not null) await Task.Delay(AccessCheck, stop.Token); await stop.CancelAsync(); }
+                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
+            }, CancellationToken.None);
             try
             {
                 using var relay = await RelayConnection.OpenAsync(ticket with { RelayHost = "127.0.0.1" }, stop.Token);
@@ -157,14 +214,39 @@ internal static class WebConsole
         });
     }
 
-    private const string CodeAttempts = "códigos de la web";
+    private static readonly TimeSpan AccessCheck = TimeSpan.FromSeconds(5);
 
-    private static SecondStep Setup(byte[] secret, string host)
+    /// <summary>
+    /// La entrada, igual para la web y los programas: el usuario (<see cref="RegistryStore.Shared"/> si es la cuenta de la configuración), el
+    /// paso que falta o la negativa. Los programas nuevos mandan siempre <c>Code</c>, aunque sea vacío: con usuarios dados de alta, a
+    /// ellos no les vale la cuenta de la configuración, que no pide código y queda para el mantenimiento.
+    /// </summary>
+    public static (string? User, LoginStep? Step, IResult? Refused) SignIn(HttpContext ctx, LoginRequest req, RegistryStore store, UserStore users, AttemptLimiter limiter, ILogger log)
     {
-        var text = Totp.ToBase32(secret);
-        var uri = $"otpauth://totp/RemoteSoc:{WebAdmin.User}%40{Uri.EscapeDataString(host)}?secret={text}&issuer=RemoteSoc";
-        using var qr = new QRCoder.QRCodeGenerator().CreateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M);
-        return new SecondStep(text, uri, qr.ModuleMatrix.Select(row => string.Concat(row.Cast<bool>().Select(on => on ? '1' : '0'))));
+        var ip = Address(ctx)?.ToString();
+        var name = (req.User ?? "").Trim();
+        // Los códigos fallados de cada cuenta cuentan también juntos: con la contraseña, cambiar de IP no da más intentos.
+        var codes = "códigos de " + name.ToLowerInvariant();
+        if (limiter.IsBlocked(ip) || !string.IsNullOrWhiteSpace(req.Code) && limiter.IsBlocked(codes)) return (null, null, Results.StatusCode(StatusCodes.Status429TooManyRequests));
+        if ((req.Code is null || !users.Exists) && store.IsApiUser(req))
+        {
+            limiter.Succeeded(ip);
+            log.LogInformation("Entra la cuenta de la configuración desde {Ip}", ip);
+            return (RegistryStore.Shared, null, null);
+        }
+        var (result, secret) = users.TryEnter(name, req.Password, req.Code);
+        if (result is UserStore.SignIn.NeedsCode or UserStore.SignIn.NeedsSetup) return (null, UserStore.StepFor(secret, name, ctx.Request.Host.Host), null);
+        if (result != UserStore.SignIn.Ok || users.Find(name) is not { } user)
+        {
+            limiter.Failed(ip);
+            if (result == UserStore.SignIn.WrongCode) limiter.Failed(codes);
+            log.LogWarning("Entrada RECHAZADA para '{User}' desde {Ip}", name, ip);
+            return (null, null, Results.Unauthorized());
+        }
+        limiter.Succeeded(ip);
+        limiter.Succeeded(codes);
+        log.LogInformation("Entra '{User}' desde {Ip}", user.Name, ip);
+        return (user.Name, null, null);
     }
 
     // --- Quién puede ---
@@ -173,8 +255,8 @@ internal static class WebConsole
     public static IPAddress? Address(HttpContext ctx) =>
         ctx.Connection.RemoteIpAddress is { IsIPv4MappedToIPv6: true } mapped ? mapped.MapToIPv4() : ctx.Connection.RemoteIpAddress;
 
-    private static bool Allowed(HttpContext ctx, IConfiguration config, WebAdmin admin) => config.GetValue("Web:Enabled", true)
-        && (config.GetValue("Web:Internet", false) || admin.Exists && !config.GetValue("Web:LocalOnly", false) || Address(ctx) is { } ip && IsPrivate(ip));
+    private static bool Allowed(HttpContext ctx, IConfiguration config, UserStore users) => config.GetValue("Web:Enabled", true)
+        && (config.GetValue("Web:Internet", false) || users.Exists && !config.GetValue("Web:LocalOnly", false) || Address(ctx) is { } ip && IsPrivate(ip));
 
     /// <summary>Este equipo, la red local o la VPN.</summary>
     internal static bool IsPrivate(IPAddress ip)

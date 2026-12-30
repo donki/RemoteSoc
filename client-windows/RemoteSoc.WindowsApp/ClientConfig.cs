@@ -25,8 +25,10 @@ public sealed class ClientConfig
     public string AccessKey { get; set; } = "";
     /// <summary>Huella SHA-256 del certificado del servidor: con ella solo se acepta ese certificado.</summary>
     public string ServerCertSha256 { get; set; } = "";
-    public string ApiUser { get; set; } = "";
-    public string ApiPassword { get; set; } = "";
+    /// <summary>Con qué usuario se entró la última vez (solo en los gestores). La contraseña no se guarda.</summary>
+    public string User { get; set; } = "";
+    /// <summary>La sesión abierta: caduca sola y hay que volver a entrar.</summary>
+    public string Session { get; set; } = "";
     public string DeviceId { get; set; } = "";
     public string Alias { get; set; } = "";
     /// <summary>La que hay que saber para controlar ESTE equipo. Cada equipo tiene la suya: si falta, se inventa una.</summary>
@@ -121,7 +123,7 @@ public sealed class ClientConfig
                 : new();
         }
         catch { cfg = new(); }
-        cfg.ApiPassword = SecretText.Open(cfg.ApiPassword);
+        cfg.Session = SecretText.Open(cfg.Session);
         cfg.ConnectionPassword = SecretText.Open(cfg.ConnectionPassword);
         cfg.AccessKey = SecretText.Open(cfg.AccessKey);
         cfg.CloudTokens = SecretText.Open(cfg.CloudTokens);
@@ -163,7 +165,8 @@ public sealed class ClientConfig
         if (from.HasServer())
         {
             if (Client.ServerAddresses.Parse(Server).Count == 0) Server = from.Server;
-            (AccessKey, ServerCertSha256, ApiUser, ApiPassword) = (from.AccessKey, from.ServerCertSha256, from.ApiUser, from.ApiPassword);
+            (AccessKey, ServerCertSha256) = (from.AccessKey, from.ServerCertSha256);
+            Session = "";   // era del servidor de antes
         }
         var others = from.DevicePasswords.Where(p => p.Key != DeviceId).ToList();
         foreach (var (id, password) in others) DevicePasswords[id] = password;
@@ -182,7 +185,7 @@ public sealed class ClientConfig
     internal ClientConfig ForService()
     {
         var copy = (ClientConfig)MemberwiseClone();
-        (copy.Role, copy.AutoStart, copy.CloudProvider, copy.CloudTokens, copy.Tunnels, copy.DevicePasswords, copy.ImportKey) = (ClientRole.Remote, false, "", "", [], [], "");
+        (copy.Role, copy.AutoStart, copy.CloudProvider, copy.CloudTokens, copy.Tunnels, copy.DevicePasswords, copy.ImportKey, copy.User, copy.Session) = (ClientRole.Remote, false, "", "", [], [], "", "", "");
         return copy;
     }
 
@@ -192,7 +195,7 @@ public sealed class ClientConfig
         try
         {
             var stored = (ClientConfig)MemberwiseClone();
-            stored.ApiPassword = SecretText.Seal(ApiPassword);
+            stored.Session = SecretText.Seal(Session);
             stored.ConnectionPassword = SecretText.Seal(ConnectionPassword);
             stored.AccessKey = SecretText.Seal(AccessKey);
             stored.CloudTokens = SecretText.Seal(CloudTokens);

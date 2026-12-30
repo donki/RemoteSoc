@@ -39,9 +39,9 @@ public sealed class ApiClientTests
         Assert.True(await agent.HeartbeatAsync("A"));
         Assert.Null(await agent.GetPendingSessionAsync("A"));
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => manager.LoginAsync("admin", "mala"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => manager.SignInAsync("admin", "mala"));
         await Assert.ThrowsAsync<HttpRequestException>(() => manager.ListDevicesAsync());
-        await manager.LoginAsync(ServerHost.User, ServerHost.Pass);
+        await manager.SignInAsync(ServerHost.User, ServerHost.Pass);
 
         var list = await manager.ListDevicesAsync();
         var a = Assert.Single(list);
@@ -89,20 +89,33 @@ public sealed class ApiClientTests
     }
 
     [Fact]
-    public async Task Si_el_servidor_se_reinicia_se_vuelve_a_entrar_una_sola_vez()
+    public async Task Entrar_en_dos_pasos_seguir_con_la_sesion_y_salir()
     {
-        int logins = 0; bool accepts = true;
-        static HttpResponseMessage Json(string s) => new(HttpStatusCode.OK) { Content = new StringContent(s, System.Text.Encoding.UTF8, "application/json") };
-        var http = StubHandler.Client(r => r.RequestUri!.AbsolutePath == "/api/login" ? Json($"{{\"apiToken\":\"t{++logins}\"}}")
-            : accepts && r.Headers.Authorization?.Parameter == "t2" ? Json("[]") : new HttpResponseMessage(HttpStatusCode.Unauthorized), out _);
+        static HttpResponseMessage Json(string s, HttpStatusCode code = HttpStatusCode.OK) => new(code) { Content = new StringContent(s, System.Text.Encoding.UTF8, "application/json") };
+        bool down = false;
+        var http = StubHandler.Client(r =>
+        {
+            if (down) throw new HttpRequestException("sin red");
+            if (r.RequestUri!.AbsolutePath != "/api/login") return r.Headers.Authorization?.Parameter == "t1" ? Json("[]") : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            var sent = r.Content!.ReadAsStringAsync().Result;
+            return sent.Contains("\"code\":\"123456\"") ? Json("{\"apiToken\":\"t1\"}")
+                : sent.Contains("\"code\":\"\"") && sent.Contains("buena") ? Json("{\"needsCode\":true,\"secret\":\"ABC\"}", HttpStatusCode.Unauthorized) : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        }, out _);
         var api = new RemoteSocApiClient(http);
-        await Assert.ThrowsAsync<HttpRequestException>(() => api.ListDevicesAsync());   // sin haber entrado no hay con qué
-        await api.LoginAsync("u", "p");
-        Assert.Empty(await api.ListDevicesAsync());
-        Assert.Equal(2, logins);
-        accepts = false;
         await Assert.ThrowsAsync<HttpRequestException>(() => api.ListDevicesAsync());
-        Assert.Equal(3, logins);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Assert.ThrowsAsync<HttpRequestException>(() => api.SignInAsync("u", "mala"))).StatusCode);
+        Assert.Equal("ABC", (await api.SignInAsync("u", "buena"))!.Secret);
+        Assert.Equal("", api.Token);
+        Assert.Null(await api.SignInAsync("u", "buena", "123456"));
+        Assert.Empty(await api.ListDevicesAsync());
+
+        var later = new RemoteSocApiClient(http);   // otro arranque del programa
+        later.Resume("t1");
+        Assert.Empty(await later.ListDevicesAsync());
+        down = true;
+        await later.SignOutAsync();   // sin red también se sale aquí
+        Assert.Equal("", later.Token);
+        Assert.Null(http.DefaultRequestHeaders.Authorization);
     }
 
     [Fact]
@@ -270,7 +283,7 @@ public sealed class RelayAndAgentTests
         await Task.Delay(100); // deja pasar algún heartbeat
 
         var manager = new RemoteSocApiClient(f.CreateClient());
-        await manager.LoginAsync(ServerHost.User, ServerHost.Pass);
+        await manager.SignInAsync(ServerHost.User, ServerHost.Pass);
         var dev = (await manager.ListDevicesAsync()).Single();
         Assert.Equal(("AG", "Agente", "Taller"), (dev.DeviceId, dev.Alias, dev.Group));
 
@@ -307,7 +320,7 @@ public sealed class RelayAndAgentTests
         await online.Task.WaitAsync(cts.Token);
 
         var manager = new RemoteSocApiClient(f.CreateClient());
-        await manager.LoginAsync(ServerHost.User, ServerHost.Pass);
+        await manager.SignInAsync(ServerHost.User, ServerHost.Pass);
         await manager.CreateSessionAsync("C", "AG", "clave");
 
         // Sin nadie que atienda la sesión, el agente conecta al relay del billete y cierra.
@@ -586,13 +599,15 @@ public sealed class ClientConfigTests : IDisposable
         File.WriteAllText(_path, """
             { "server": "https://srv:1", "deviceid": "EQ1", "Alias": "Equipo 1", "role": "remote",
               "Group": "Casa", "RelayHost": "10.0.0.1", "RelayPort": 99, "ConfirmAccess": true,
-              "AcceptSelfSignedCerts": false, "AutoStart": false, "ApiUser": "u", "ApiPassword": "p",
+              "AcceptSelfSignedCerts": false, "AutoStart": false, "User": "u", "Session": "s", "ApiPassword": "de antes",
               "ConnectionPassword": "c" }
             """);
         var c = ClientConfig.Load();
         Assert.Equal(("https://srv:1", "EQ1", "Equipo 1", ClientRole.Remote, "Casa"), (c.Server, c.DeviceId, c.Alias, c.Role, c.Group));
         Assert.Equal(("10.0.0.1", 99, true, false, false), (c.RelayHost, c.RelayPort, c.ConfirmAccess, c.AcceptSelfSignedCerts, c.AutoStart));
-        Assert.Equal(("u", "p", "c"), (c.ApiUser, c.ApiPassword, c.ConnectionPassword));
+        Assert.Equal(("u", "s", "c"), (c.User, c.Session, c.ConnectionPassword));
+        c.Save();
+        Assert.DoesNotContain("de antes", File.ReadAllText(_path));
         Assert.False(c.IsManager);
     }
 

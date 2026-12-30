@@ -21,7 +21,7 @@ public sealed class MainForm : ChromeForm
     private HttpClient? _http;
     private RemoteSocApiClient? _api;
     private List<DeviceInfo> _devices = [];
-    private bool _loggedIn;
+    private bool _needsSignIn;   // no hay sesión o ha caducado: hasta entrar no se pregunta nada al servidor
     private ClipboardBridge? _clip;
     private readonly TunnelManager _tunnels;
 
@@ -41,6 +41,8 @@ public sealed class MainForm : ChromeForm
     private SocButton _sendFileBtn = null!;
     private SocButton _connectBtn = null!, _rdpBtn = null!, _moveBtn = null!, _tunnelBtn = null!;
     private readonly Label _empty = new();
+    private SocButton _signInBtn = null!;
+    private ToolStripMenuItem _signOutItem = null!;
 
     private NotifyIcon _tray = null!;
     private CheckBox _confirmCheck = null!;
@@ -61,6 +63,7 @@ public sealed class MainForm : ChromeForm
         _statusPill = AddCaptionStatus();
         AddCaptionButton(Glyphs.Settings, L.T("Ajustes"), (_, _) => OpenSettings(), "Settings");
         AddCaptionButton(Glyphs.Cloud, L.T("Configuración en la nube"), (_, _) => OpenCloud(), "Cloud");
+        AddCaptionButton(SocMenu.GlyphUser, L.T("Mi usuario"), (_, _) => OpenAccount(), "Account");
         AddCaptionButton(Glyphs.Info, L.T("Acerca de RemoteSoc"), (_, _) => OpenAbout(), "About");
         SetPill(false);
 
@@ -98,7 +101,13 @@ public sealed class MainForm : ChromeForm
         _empty.ForeColor = Colors.TextSecondary;
         _empty.BackColor = Colors.CardBackground;
         var listCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(8) };
+        _signInBtn = new SocButton(SocMenu.GlyphUser, L.T("Entrar")) { Name = "SignIn", Visible = false };
+        _signInBtn.Click += async (_, _) => await SignInAsync();
+        var signIn = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, BackColor = Colors.CardBackground };
+        signIn.Controls.Add(_signInBtn);
+        signIn.SizeChanged += (_, _) => _signInBtn.Margin = new Padding(Math.Max(0, (signIn.Width - _signInBtn.Width) / 2), 0, 0, 0);
         listCard.Controls.Add(_list);
+        listCard.Controls.Add(signIn);
         listCard.Controls.Add(_empty);
 
         BuildDeviceMenu();
@@ -202,13 +211,14 @@ public sealed class MainForm : ChromeForm
 
     internal static string LoginError(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
     {
-        System.Net.HttpStatusCode.Unauthorized => L.T("El servidor no acepta las claves. Revísalas en Ajustes."),
+        System.Net.HttpStatusCode.Unauthorized => L.T("Tu sesión ha caducado. Entra otra vez."),
         System.Net.HttpStatusCode.TooManyRequests => L.T("Demasiados intentos con claves erróneas. Espera cinco minutos."),
         _ => L.T("No se llega al servidor. Comprueba la red y la dirección en Ajustes."),
     };
 
     internal static string ConnectError(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
     {
+        System.Net.HttpStatusCode.Unauthorized => L.T("Tu sesión ha caducado. Entra otra vez."),
         System.Net.HttpStatusCode.Forbidden => L.T("No se pudo conectar: la contraseña de conexión no es correcta o el equipo se ha desconectado."),
         System.Net.HttpStatusCode.TooManyRequests => L.T("Demasiados intentos con claves erróneas. Espera cinco minutos."),
         _ => L.T("No se pudo conectar: no se llega al servidor. Comprueba la red e inténtalo otra vez."),
@@ -334,6 +344,7 @@ public sealed class MainForm : ChromeForm
 
         _http = UiHooks.CreateHttp(_cfg); // HTTPS
         _api = new RemoteSocApiClient(_http);
+        _api.Resume(_cfg.Session);
 
         _clip = new ClipboardBridge(this);
         _clip.LocalTextCopied += t => { lock (_hosts) foreach (var h in _hosts) _ = h.Host.SendClipboardAsync(t, _cts.Token); };
@@ -361,12 +372,9 @@ public sealed class MainForm : ChromeForm
 
     private async Task TickAsync()
     {
-        if (_api is null) return;
-        if (!_loggedIn)
-        {
-            try { await _api.LoginAsync(_cfg.ApiUser, _cfg.ApiPassword, _cts.Token); _loggedIn = true; ShowHint(DefaultHint); FileLog.Info($"Login del API OK (usuario '{_cfg.ApiUser}')"); }
-            catch (Exception ex) { SetPill(false); ShowHint(LoginError(ex)); FileLog.Warn("Login del API falló; se reintentará", ex); return; }
-        }
+        if (_api is null || _needsSignIn) return;
+        var session = _api.Token;
+        if (session.Length == 0) { AskSignIn(); return; }
         try
         {
             var all = await _api.ListDevicesAsync(_cts.Token);
@@ -374,8 +382,79 @@ public sealed class MainForm : ChromeForm
             _selectedDeviceId = SelectedDevice()?.DeviceId; // recuerda qué había seleccionado
             RebuildRows();
             SetPill(true);
+            if (!_online) { _online = true; ShowHint(DefaultHint); }
         }
-        catch (Exception ex) { _loggedIn = false; SetPill(false); FileLog.Warn("Fallo al listar dispositivos; se reintentará el login", ex); }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            if (_api.Token == session) AskSignIn();   // si no, ya se ha vuelto a entrar mientras contestaba
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+        catch (Exception ex) { _online = false; SetPill(false); ShowHint(LoginError(ex)); FileLog.Warn("Fallo al listar dispositivos; se reintentará", ex); }
+    }
+
+    private bool _online = true;
+
+    // --- Entrar y salir ---
+
+    /// <summary>Sin sesión: se vacía la lista y se ofrece entrar. No sale solo ningún cuadro, porque el programa suele estar en la bandeja.</summary>
+    private void AskSignIn()
+    {
+        bool expired = _cfg.Session.Length > 0;
+        _needsSignIn = true;
+        _api!.Resume("");
+        if (expired) { _cfg.Session = ""; _cfg.Save(); FileLog.Info("La sesión ha caducado: hay que volver a entrar"); }
+        _devices = [];
+        ShowSignedIn();
+        SetPill(false);
+        _statusPill.Text = L.T("● Sin entrar");
+        ShowHint(expired ? L.T("Tu sesión ha caducado. Entra otra vez.") : L.T("Entra con tu usuario para ver los equipos."));
+    }
+
+    private void ShowSignedIn()
+    {
+        _empty.Text = _needsSignIn ? L.T("Entra con tu usuario para ver los equipos.") : L.T("No hay ningún equipo conectado.");
+        _signInBtn.Visible = _needsSignIn;
+        _signOutItem.Enabled = !_needsSignIn;
+        RebuildRows();
+    }
+
+    private bool _signingIn;
+    private async Task SignInAsync()
+    {
+        if (_api is null || _signingIn) return;
+        if (ServerAddresses.Parse(_cfg.Server).Count == 0) { OpenSettings(); return; }
+        _signingIn = true;
+        try
+        {
+            using var d = new LoginDialog(_api, _cfg.User);
+            if (UiHooks.ShowDialog(d) != DialogResult.OK) return;
+            (_cfg.User, _cfg.Session) = (d.User, _api.Token);
+            _cfg.Save();
+            FileLog.Info($"Dentro como '{_cfg.User}'");
+        }
+        finally { _signingIn = false; }
+        _needsSignIn = false;
+        ShowSignedIn();
+        ShowHint(DefaultHint);
+        await TickAsync();
+    }
+
+    private async Task SignOutAsync()
+    {
+        if (_api is null || _needsSignIn) return;
+        FileLog.Info($"'{_cfg.User}' cierra la sesión");
+        _cfg.Session = "";
+        _cfg.Save();
+        var api = _api;
+        _needsSignIn = true;   // que no pregunte nadie mientras se cierra
+        await api.SignOutAsync(_cts.Token);
+        AskSignIn();
+    }
+
+    private void OpenAccount()
+    {
+        if (_needsSignIn) { _ = SignInAsync(); return; }
+        if (SocDialog.Confirm(L.T("Mi usuario"), L.T("Has entrado como «{0}». Si cierras la sesión, para volver a ver los equipos harán falta la contraseña y el código.", _cfg.User), L.T("Cerrar sesión"), SocMenu.GlyphUser)) _ = SignOutAsync();
     }
 
     private void SetPill(bool connected) => ShowConnected(_statusPill, connected);
@@ -471,6 +550,7 @@ public sealed class MainForm : ChromeForm
         menu.Items.Add(SocMenu.Separator());
         menu.Items.Add(SocMenu.Item(L.T("Ajustes"), Glyphs.Settings, (_, _) => OpenSettings()));
         menu.Items.Add(SocMenu.Item(L.T("Configuración en la nube"), Glyphs.Cloud, (_, _) => OpenCloud()));
+        menu.Items.Add(_signOutItem = SocMenu.Item(L.T("Cerrar sesión"), SocMenu.GlyphUser, async (_, _) => await SignOutAsync()));
         menu.Items.Add(SocMenu.Item(L.T("Novedades"), Glyphs.News, (_, _) => NewsDialog.Open()));
         menu.Items.Add(SocMenu.Item(L.T("Guía"), Glyphs.Guide, (_, _) => OpenGuide()));
         menu.Items.Add(SocMenu.Item(L.T("Acerca de RemoteSoc"), Glyphs.Info, (_, _) => OpenAbout()));
@@ -496,6 +576,7 @@ public sealed class MainForm : ChromeForm
         Activate();
         BringToFront();
         if (UiHooks.DialogShown is null) Welcome(_cfg, GuideSteps);
+        if (_needsSignIn && !_reallyExit && ServerAddresses.Parse(_cfg.Server).Count > 0) _ = SignInAsync();
     }
 
     private void OpenSettings() => EditSettings(_cfg, () => { _reallyExit = true; Close(); });
@@ -505,6 +586,8 @@ public sealed class MainForm : ChromeForm
     private IReadOnlyList<GuideStep> GuideSteps() =>
     [
         ServerStep(_cfg, SettingsFromGuide),
+        new(L.T("Entra con tu usuario"), L.T("Te lo da quien administra el servidor, en «Usuarios» de su web. La primera vez se pone también la aplicación de códigos."), false,
+            () => _cfg.Session.Length > 0, SocMenu.GlyphUser, L.T("Entrar"), () => { _ = SignInAsync(); return true; }),
         new(L.T("Contraseñas de los demás equipos"), L.T("Tráelas del servidor para controlar los equipos sin escribirlas. También se piden y se recuerdan la primera vez que controlas cada uno."), true,
             () => _cfg.DevicePasswords.Count > 0, Glyphs.Download, L.T("Traer las del servidor"), () => { _ = FetchPasswordsAsync(); return true; }),
         PasswordStep(_cfg, SettingsFromGuide),
@@ -614,7 +697,8 @@ public sealed class MainForm : ChromeForm
     {
         try
         {
-            if (_api is null || !_loggedIn) throw new HttpRequestException("Sin conexión con el servidor");
+            if (_api is null) throw new HttpRequestException("Sin conexión con el servidor");
+            if (_needsSignIn) { await SignInAsync(); if (_needsSignIn) return; }
             Imported(_cfg.Import(new ConfigExport { DevicePasswords = await _api.ListPasswordsAsync(_cts.Token) }));
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }

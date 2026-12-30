@@ -19,7 +19,7 @@ const words = {
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = words[e.dataset.t];
 const names = {
   refresh: T('Actualizar la lista', 'Refresh the list'), export: T('Exportar contraseñas y datos del servidor', 'Export passwords and server data'), logout: T('Salir', 'Sign out'),
-  about: T('Acerca de RemoteSoc', 'About RemoteSoc'), cad: 'Ctrl+Alt+Supr', win: T('Tecla Windows', 'Windows key'), keys: T('Teclado', 'Keyboard'), full: T('Pantalla completa', 'Full screen'),
+  users: T('Usuarios y mi contraseña', 'Users and my password'), about: T('Acerca de RemoteSoc', 'About RemoteSoc'), cad: 'Ctrl+Alt+Supr', win: T('Tecla Windows', 'Windows key'), keys: T('Teclado', 'Keyboard'), full: T('Pantalla completa', 'Full screen'),
   leave: T('Terminar la sesión', 'End the session'), screen: T('Pantalla', 'Screen'), quality: T('Calidad de la imagen', 'Image quality'), typing: T('Teclado', 'Keyboard'),
 };
 if (!es) names.cad = 'Ctrl+Alt+Del';
@@ -132,7 +132,7 @@ $('#logout').addEventListener('click', async () => { try { await call('logout', 
 
 // --- Lista ---
 
-let shown = '', fingerprint = '', known = [];
+let shown = '', fingerprint = '', known = [], me = {};
 async function load() {
   let data;
   try { const r = await call('devices'); if (!r.ok) return; data = await r.json(); }
@@ -140,6 +140,8 @@ async function load() {
   $('#login').hidden = true;
   $('#devices').hidden = $('#tools').hidden = false;
   $('#who').textContent = `${data.user} · v${data.version}`;
+  me = data;
+  $('#users').hidden = !data.personal;
   known = data.devices;
   const n = known.length;
   $('#count').textContent = n === 0 ? T('No hay ningún equipo conectado.', 'No computers online.') : n === 1 ? T('1 equipo conectado', '1 computer online') : n + T(' equipos conectados', ' computers online');
@@ -183,14 +185,18 @@ setInterval(() => { if (!document.hidden && !$('#devices').hidden && $('#remote'
 
 // --- Cuadro de diálogo ---
 
-/** Pregunta y ejecuta accept(valor, marcada, modo). Con modes se elige antes de qué campo se trata: si devuelve un texto, es el error y no se cierra. */
-function ask({ title, text = '', field, value = '', secret = false, check, checked = false, modes, yes, accept, readOnly = false }) {
+/** Pregunta y ejecuta accept(valor, marcada, modo, segundo valor); then, ya cerrado. Con modes se elige antes de qué campo se trata: si devuelve un texto, es el error y no se cierra. */
+function ask({ title, text = '', field, value = '', secret = false, more, check, checked = false, modes, yes, accept, then, readOnly = false }) {
   const d = $('#ask'), form = d.querySelector('form'), input = d.querySelector('.field input'), box = d.querySelector('.check input'), error = d.querySelector('.error'), mode = d.querySelector('.mode select');
   d.querySelector('h2').textContent = title;
   d.querySelector('.text').textContent = text;
   d.querySelector('.field').hidden = field === undefined;
   d.querySelector('.field span').textContent = field ?? '';
   eyes.get(input)(secret); input.value = value; input.readOnly = readOnly; input.autocomplete = secret ? 'new-password' : 'off';
+  const second = d.querySelector('.more input');
+  d.querySelector('.more').hidden = more === undefined;
+  d.querySelector('.more span').textContent = more ?? '';
+  eyes.get(second)(true); second.value = '';
   d.querySelector('.check').hidden = check === undefined;
   d.querySelector('.check span').textContent = check ?? '';
   box.checked = checked;
@@ -211,11 +217,11 @@ function ask({ title, text = '', field, value = '', secret = false, check, check
     const button = form.querySelector('.primary');
     button.disabled = true;
     let message;
-    try { message = await accept(input.value, box.checked, mode.selectedIndex); } catch { message = failed(); }
+    try { message = await accept(input.value, box.checked, mode.selectedIndex, second.value); } catch { message = failed(); }
     button.disabled = false;
     if (message) error.textContent = message; else d.close();
   };
-  d.onclose = () => { input.value = ''; };
+  d.onclose = () => { input.value = second.value = ''; then?.(); };
   d.showModal();
   if (field !== undefined || modes) { input.focus(); input.select(); }
 }
@@ -246,7 +252,7 @@ const exportModes = [
 ];
 $('#export').addEventListener('click', () => ask({
   title: names.export, modes: exportModes, checked: true,
-  check: T('Incluir también los datos para entrar en el servidor', 'Also include the data to sign in to the server'), yes: T('Exportar', 'Export'),
+  check: T('Incluir también la dirección, la clave de acceso y la huella del servidor', 'Also include the address, the access key and the fingerprint of the server'), yes: T('Exportar', 'Export'),
   accept: async (value, includeServer, mode) => {
     if (mode === 1 && value.length < 10) return T('La frase tiene que tener al menos 10 caracteres.', 'The passphrase must have at least 10 characters.');
     const badCode = T('Eso no es el código de un dispositivo. Cópialo entero, desde «socpub1:».', 'That is not the code of a device. Copy all of it, from “socpub1:”.');
@@ -262,6 +268,97 @@ $('#export').addEventListener('click', () => ask({
     if (mode === 0) $('#count').textContent = T('Exportado. Si el dispositivo pregunta por la huella del servidor, es: ', 'Exported. If the device asks about the server fingerprint, it is: ') + fingerprint;
   },
 }));
+
+// --- Usuarios ---
+
+const tooMany = () => T('Demasiados intentos. Espera cinco minutos.', 'Too many attempts. Wait five minutes.');
+const refusal = r => r.status === 409 ? T('Tiene que quedar al menos un administrador que pueda entrar.', 'At least one administrator who can sign in must remain.')
+  : r.status === 404 ? T('Ese usuario ya no existe.', 'That user no longer exists.') : r.status === 403 ? T('Ya no eres administrador.', 'You are no longer an administrator.') : failed();
+
+async function users() {
+  let data = null;
+  if (me.admin) try { const r = await call('users'); if (r.status === 401) return; if (r.ok) data = await r.json(); } catch { }
+  const error = el('p', 'error', me.admin && !data ? failed() : '');
+  error.setAttribute('role', 'alert');
+  const change = async (path, body) => {
+    try { const r = await call(path, body); if (r.ok) users(); else error.textContent = refusal(r); } catch { error.textContent = failed(); }
+  };
+  const content = [error];
+  if (data) {
+    content.push(el('p', '', T('Cada persona entra en la web y en los programas con su usuario, su contraseña y un código. Todos ven y controlan todos los equipos; los administradores gestionan además los usuarios.',
+      'Each person signs in to the web page and the programs with their user, password and a code. Everyone sees and controls all the computers; administrators also manage the users.')));
+    content.push(...data.users.map(u => userRow(u, u.name === data.me, change)));
+    content.push(el('div', 'choices', button('add', T('Añadir un usuario', 'Add a user'), addUser)));
+    const box = el('input'); box.type = 'checkbox'; box.checked = data.sharedAccount;
+    box.addEventListener('change', () => change('shared', { allowed: box.checked }));
+    content.push(el('h3', '', T('Programas sin actualizar', 'Programs not yet updated')),
+      el('label', 'check', box, el('span', '', T('Dejar que entren con la cuenta compartida, sin código. Quítalo cuando todos los programas pidan usuario.',
+        'Let them in with the shared account, without a code. Turn it off once every program asks for a user.'))));
+  }
+  content.push(el('h3', '', T('Mi cuenta', 'My account') + ` · ${me.user}`), el('div', 'choices', button('key', T('Cambiar mi contraseña', 'Change my password'), ownPassword)));
+  panel(data ? T('Usuarios', 'Users') : T('Mi cuenta', 'My account'), content, closePanel());
+}
+$('#users').addEventListener('click', users);
+
+function userRow(u, mine, change) {
+  const state = [u.isAdmin ? T('Administrador', 'Administrator') : T('Usuario', 'User')];
+  if (mine) state.push(T('tú', 'you'));
+  if (!u.enabled) state.push(T('desactivado', 'disabled')); else if (!u.hasCode) state.push(T('aún no ha puesto el código', 'has not set up the code yet'));
+  const path = `users/${encodeURIComponent(u.name)}/`;
+  const act = (ic, title, click, pressed) => {
+    const b = el('button', 'icon', icon(ic));
+    b.type = 'button'; b.title = title; b.setAttribute('aria-label', `${title}: ${u.name}`);
+    if (pressed !== undefined) b.setAttribute('aria-pressed', pressed);
+    b.addEventListener('click', click);
+    return b;
+  };
+  const e = el('div', 'card user', el('div', 'name', el('b', '', u.name), el('span', '', state.join(' · '))));
+  // Lo de uno mismo, no: se quedaría fuera de donde está.
+  if (!mine) e.append(el('div', 'acts',
+    act('key', T('Contraseña nueva', 'New password'), () => renew(u, path)),
+    act('shield', u.isAdmin ? T('Quitar de administradores', 'Remove from administrators') : T('Hacer administrador', 'Make administrator'), () => change(path + 'access', { admin: !u.isAdmin, enabled: u.enabled }), u.isAdmin),
+    act('stop', u.enabled ? T('Desactivar', 'Disable') : T('Activar', 'Enable'), () => change(path + 'access', { admin: u.isAdmin, enabled: !u.enabled }), !u.enabled),
+    act('trash', T('Borrar', 'Delete'), () => ask({ title: T('Borrar usuario', 'Delete user'), text: T(`«${u.name}» dejará de poder entrar y se cerrarán sus sesiones.`, `“${u.name}” will no longer be able to sign in and their sessions will be closed.`),
+      yes: T('Borrar', 'Delete'), accept: async () => { const r = await call(path + 'delete', {}); if (!r.ok) return refusal(r); }, then: users }))));
+  return e;
+}
+
+/** La contraseña que ha dado el servidor: no se puede volver a ver. */
+function giveSecret(name, password) {
+  ask({ title: T(`Contraseña de «${name}»`, `Password of “${name}”`), field: T('Contraseña', 'Password'), value: password, readOnly: true, yes: T('Copiar', 'Copy'),
+    text: T('Cópiala y dásela ahora: no se vuelve a enseñar. La primera vez que entre pondrá su aplicación de códigos, así que conviene que lo haga enseguida.',
+      'Copy it and hand it over now: it is not shown again. The first time they sign in they set up their authenticator app, so they should do it soon.'),
+    accept: async v => { try { await navigator.clipboard.writeText(v); } catch { return T('El navegador no deja copiar: selecciónala y cópiala a mano.', 'The browser does not allow copying: select it and copy it by hand.'); } }, then: users });
+}
+
+function addUser() {
+  let given;
+  ask({ title: T('Añadir un usuario', 'Add a user'), field: T('Nombre (letras, cifras y . _ - @)', 'Name (letters, digits and . _ - @)'), check: T('Administrador: puede gestionar los usuarios', 'Administrator: can manage the users'), yes: T('Añadir', 'Add'),
+    accept: async (name, admin) => {
+      const r = await call('users', { name, admin });
+      if (r.status === 400) return T('Ese nombre no vale: de 1 a 32 letras, cifras o . _ - @, sin espacios.', 'That name is not valid: 1 to 32 letters, digits or . _ - @, without spaces.');
+      if (r.status === 409) return T('Ya hay un usuario con ese nombre.', 'There is already a user with that name.');
+      if (!r.ok) return refusal(r);
+      given = [name.trim(), await r.text()];
+    }, then: () => { if (given) giveSecret(...given); } });
+}
+
+function renew(u, path) {
+  let given;
+  ask({ title: T('Contraseña nueva', 'New password'), text: T(`La contraseña y el código de «${u.name}» dejarán de valer y se cerrarán sus sesiones. Tendrá que volver a poner su aplicación de códigos.`,
+    `The password and the code of “${u.name}” will stop working and their sessions will be closed. They will have to set up their authenticator app again.`), yes: T('Crear', 'Create'),
+    accept: async () => { const r = await call(path + 'password', {}); if (!r.ok) return refusal(r); given = await r.text(); }, then: () => { if (given) giveSecret(u.name, given); } });
+}
+
+function ownPassword() {
+  ask({ title: T('Cambiar mi contraseña', 'Change my password'), text: T('El código sigue siendo el mismo. Se cerrarán tus otras sesiones, también las de los programas.', 'The code stays the same. Your other sessions will be closed, including those of the programs.'),
+    field: T('Contraseña actual', 'Current password'), secret: true, more: T('Contraseña nueva (al menos 12 caracteres)', 'New password (at least 12 characters)'), yes: T('Cambiar', 'Change'),
+    accept: async (current, _, __, password) => {
+      if (password.length < 12) return T('La contraseña nueva tiene que tener al menos 12 caracteres.', 'The new password must have at least 12 characters.');
+      const r = await call('me/password', { current, password });
+      if (!r.ok) return r.status === 403 ? T('La contraseña actual no es correcta.', 'The current password is not correct.') : r.status === 429 ? tooMany() : failed();
+    } });
+}
 
 // --- Acerca de, novedades y guía ---
 

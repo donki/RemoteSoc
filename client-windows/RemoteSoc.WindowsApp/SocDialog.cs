@@ -45,7 +45,7 @@ internal class SocDialog : Form
         var b = new SocButton(glyph, text, kind) { DialogResult = result, Margin = new Padding(8, 0, 0, 0) };
         _buttons.Controls.Add(b);
         if (result is DialogResult.OK or DialogResult.Yes) AcceptButton = b;
-        else CancelButton = b;
+        else if (result != DialogResult.None) CancelButton = b;   // a uno sin resultado, Windows le pondría «Cancelar»
         return b;
     }
 

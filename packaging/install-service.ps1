@@ -1,7 +1,7 @@
 ﻿# Instala RemoteSocServer y RemoteSocRelay como servicios de Windows (arranque automático) y abre el
 # cortafuegos. Se ejecuta desde la carpeta del servidor (build\server), con Windows PowerShell o pwsh.
 #
-# La primera vez genera las claves que falten (usuario de gestión, clave de acceso) y las deja en
+# La primera vez genera las claves que falten (cuenta de mantenimiento, clave de acceso) y las deja en
 # remotesoc-server-config.json, que solo pueden leer los administradores y el propio servicio.
 # Al final escribe lo que hay que poner en los clientes. Volver a ejecutarlo actualiza los servicios
 # y conserva claves, certificado y puertos salvo que se indiquen otros.
@@ -114,8 +114,8 @@ Write-Host "  Web de gestión:      https://<dirección de este equipo>:$ApiPort
 if ($HideKeys) { Write-Host "  Claves:              en $cfgPath; la de la web se crea con RemoteSocServer.exe --new-web-password" }
 else {
     Write-Host "  Clave de acceso:     $($cfg.Server.AccessKey)"
-    Write-Host "  Usuario de gestión:  $($cfg.Api.User)  (solo en los gestores)"
+    Write-Host "  Mantenimiento:       $($cfg.Api.User)  (solo para publicar versiones y renovar la contraseña de admin)"
     Write-Host "  Contraseña:          $($cfg.Api.Password)"
-    if ($webPassword) { Write-Host "  Contraseña de admin: $webPassword  (en la web; no se vuelve a enseñar)" }
+    if ($webPassword) { Write-Host "  Contraseña de admin: $webPassword  (en la web y en los gestores; no se vuelve a enseñar)" }
 }
 Write-Host "Si hay un router delante, reenvía los puertos TCP $ApiPort y $RelayPort a este equipo."

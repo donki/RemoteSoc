@@ -10,9 +10,16 @@ public static class ApiHeaders
 }
 
 /// <summary>Login del API de gestión (ver lista de dispositivos, crear sesiones).</summary>
-public record LoginRequest(string User, string Password);
+public record LoginRequest(string User, string Password, string? Code = null);
 
 public record LoginResponse(string ApiToken);
+
+/// <summary>La contraseña es buena y falta el código de un solo uso. La primera vez trae lo que hay que poner en la
+/// aplicación de códigos: el secreto, su enlace otpauth y el QR (una fila por texto, «1» = negro). En <c>/api/login</c> llega con un 401.</summary>
+public record LoginStep(string? Secret = null, string? Uri = null, string[]? Qr = null)
+{
+    public bool NeedsCode { get; init; } = true;
+}
 
 /// <summary>Tipo de cliente. Un <c>Manager</c> gestiona (ve todos los equipos, agrupa, controla);
 /// un <c>Remote</c> solo se ofrece para ser controlado y no recibe la lista de los demás.</summary>

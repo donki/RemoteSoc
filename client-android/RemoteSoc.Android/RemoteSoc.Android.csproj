@@ -19,8 +19,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.socratic.rsoc</ApplicationId>
-    <ApplicationVersion>26123001</ApplicationVersion>
-    <ApplicationDisplayVersion>2026.12.30.1</ApplicationDisplayVersion>
+    <ApplicationVersion>26123002</ApplicationVersion>
+    <ApplicationDisplayVersion>2026.12.30.2</ApplicationDisplayVersion>
     <!-- Los mensajes con el servidor se leen por reflexión: se recorta .NET, no nuestro código. -->
     <TrimMode>partial</TrimMode>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>

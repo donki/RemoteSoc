@@ -13,8 +13,6 @@ namespace RemoteSoc.Client;
 public sealed class RemoteSocApiClient(HttpClient http)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private string? _apiToken;
-    private (string User, string Password)? _login;
 
     /// <summary>Alta/refresco del dispositivo (lado agente). Declara su grupo y tipo de cliente. Con
     /// <paramref name="sharePassword"/> da a conocer su contraseña a los gestores.</summary>
@@ -34,26 +32,40 @@ public sealed class RemoteSocApiClient(HttpClient http)
         return resp.IsSuccessStatusCode;
     }
 
-    /// <summary>Login del API de gestión; guarda el bearer para las llamadas autenticadas.</summary>
-    public async Task LoginAsync(string user, string password, CancellationToken ct = default)
+    /// <summary>La sesión abierta, para seguir con ella la próxima vez que se abra el programa. Vacía si no se ha entrado.</summary>
+    public string Token { get; private set; } = "";
+
+    /// <summary>Sigue con una sesión abierta antes; si ya no vale, la primera llamada da un 401.</summary>
+    public void Resume(string token)
     {
-        var resp = await http.PostAsJsonAsync("/api/login", new LoginRequest(user, password), Json, ct);
-        resp.EnsureSuccessStatusCode();
-        _apiToken = (await resp.Content.ReadFromJsonAsync<LoginResponse>(Json, ct))!.ApiToken;
-        http.DefaultRequestHeaders.Authorization = new("Bearer", _apiToken);
-        _login = (user, password);
+        Token = token;
+        http.DefaultRequestHeaders.Authorization = token.Length == 0 ? null : new("Bearer", token);
     }
 
-    // La entrada caduca si no se usa o si el servidor se reinicia (al actualizarse): se vuelve a entrar una vez.
-    private async Task<HttpResponseMessage> AuthorizedAsync(Func<Task<HttpResponseMessage>> request, CancellationToken ct)
+    /// <summary>Entra con usuario, contraseña y código. Devuelve null si ha entrado, o el paso que falta: escribir el código y,
+    /// la primera vez, ponerlo antes en la aplicación de códigos.</summary>
+    /// <exception cref="HttpRequestException">401 si los datos no valen; 429 si ha habido demasiados intentos.</exception>
+    public async Task<LoginStep?> SignInAsync(string user, string password, string code = "", CancellationToken ct = default)
     {
-        var resp = await request();
-        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && _login is var (user, password))
-        {
-            resp.Dispose();
-            await LoginAsync(user, password, ct);
-            resp = await request();
-        }
+        using var resp = await http.PostAsJsonAsync("/api/login", new LoginRequest(user, password, code), Json, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && resp.Content.Headers.ContentType?.MediaType == "application/json"
+            && await resp.Content.ReadFromJsonAsync<LoginStep>(Json, ct) is { } step) return step;
+        resp.EnsureSuccessStatusCode();
+        Resume((await resp.Content.ReadFromJsonAsync<LoginResponse>(Json, ct))!.ApiToken);
+        return null;
+    }
+
+    /// <summary>Cierra la sesión aquí y, si se llega a él, en el servidor.</summary>
+    public async Task SignOutAsync(CancellationToken ct = default)
+    {
+        try { using var _ = await http.PostAsync("/api/logout", null, ct); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { FileLog.Warn("La sesión se cierra solo en este dispositivo", ex); }
+        finally { Resume(""); }
+    }
+
+    private static async Task<HttpResponseMessage> AuthorizedAsync(Task<HttpResponseMessage> request)
+    {
+        var resp = await request;
         resp.EnsureSuccessStatusCode();
         return resp;
     }
@@ -61,30 +73,30 @@ public sealed class RemoteSocApiClient(HttpClient http)
     /// <summary>Lista de dispositivos online (requiere login previo).</summary>
     public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default)
     {
-        var resp = await AuthorizedAsync(() => http.GetAsync("/api/devices", ct), ct);
+        var resp = await AuthorizedAsync(http.GetAsync("/api/devices", ct));
         return await resp.Content.ReadFromJsonAsync<List<DeviceInfo>>(Json, ct) ?? [];
     }
 
     /// <summary>Las contraseñas de los equipos conectados que las dan a conocer (requiere login previo).</summary>
     public async Task<Dictionary<string, string>> ListPasswordsAsync(CancellationToken ct = default)
     {
-        var resp = await AuthorizedAsync(() => http.GetAsync("/api/passwords", ct), ct);
+        var resp = await AuthorizedAsync(http.GetAsync("/api/passwords", ct));
         return await resp.Content.ReadFromJsonAsync<Dictionary<string, string>>(Json, ct) ?? [];
     }
 
     /// <summary>Reasigna el grupo de un dispositivo (lado gestor). Requiere login. Grupo vacío = sin grupo.</summary>
     public async Task AssignGroupAsync(string deviceId, string group, CancellationToken ct = default)
     {
-        await AuthorizedAsync(() => http.PostAsJsonAsync($"/api/devices/{deviceId}/group",
-            new AssignGroupRequest(deviceId, group), Json, ct), ct);
+        await AuthorizedAsync(http.PostAsJsonAsync($"/api/devices/{deviceId}/group",
+            new AssignGroupRequest(deviceId, group), Json, ct));
     }
 
     /// <summary>Abre sesión contra un dispositivo destino (lado controlador). Requiere login.</summary>
     public async Task<SessionTicket> CreateSessionAsync(string fromDeviceId, string toDeviceId,
         string connectionPassword, CancellationToken ct = default, string mode = SessionMode.Control)
     {
-        var resp = await AuthorizedAsync(() => http.PostAsJsonAsync("/api/sessions",
-            new CreateSessionRequest(fromDeviceId, toDeviceId, connectionPassword, mode), Json, ct), ct);
+        var resp = await AuthorizedAsync(http.PostAsJsonAsync("/api/sessions",
+            new CreateSessionRequest(fromDeviceId, toDeviceId, connectionPassword, mode), Json, ct));
         return WithRelayHost((await resp.Content.ReadFromJsonAsync<SessionTicket>(Json, ct))!, resp);
     }
 

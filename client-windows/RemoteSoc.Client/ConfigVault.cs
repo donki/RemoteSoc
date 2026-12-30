@@ -62,8 +62,6 @@ public sealed class ConfigExport
     public string Server { get; set; } = "";
     public string AccessKey { get; set; } = "";
     public string ServerCertSha256 { get; set; } = "";
-    public string ApiUser { get; set; } = "";
-    public string ApiPassword { get; set; } = "";
     public Dictionary<string, string> DevicePasswords { get; set; } = [];
 
     /// <summary>¿Trae también los datos del servidor?</summary>
