@@ -229,13 +229,9 @@ public class ChromeForm : Form
     }
 
     /// <summary>«Acerca de»; al cambiar de idioma el cliente se reinicia para aplicarlo.</summary>
-    private protected static void ShowAbout(ClientConfig cfg, Func<IReadOnlyList<GuideStep>> guide, Action exit)
+    private protected static void ShowAbout(ClientConfig cfg, Action exit)
     {
-        switch (AboutDialog.Open(cfg))
-        {
-            case AboutDialog.Result.LanguageChanged: Restart(exit); break;
-            case AboutDialog.Result.Guide: GuideDialog.Open(cfg, guide()); break;
-        }
+        if (AboutDialog.Open(cfg)) Restart(exit);
     }
 
     /// <summary>Lo que sale solo al abrir: tras una versión nueva, las novedades; si aún no se ha visto, la guía.</summary>

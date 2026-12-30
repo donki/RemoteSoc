@@ -43,8 +43,8 @@ public sealed class RegistryStore(TimeProvider clock, IConfiguration config)
     /// <summary>Con qué nombre se guarda una sesión de la cuenta de la configuración (Api:User), que no es de nadie en concreto.</summary>
     public const string Shared = "";
 
-    /// <summary>Las de los programas y las de la web, aparte: una no sirve en el otro sitio.</summary>
-    public SessionTable ApiSessions { get; } = new(clock);
+    /// <summary>Las de los programas, que recuerdan el dispositivo, y las de la web, que caducan. Una no sirve en el otro sitio.</summary>
+    public SessionTable ApiSessions { get; } = new(clock, Path.ChangeExtension(UserStore.PathFrom(config), ".devices.json"));
     public SessionTable WebSessions { get; } = new(clock);
 
     /// <summary>¿Es la cuenta de la configuración? Sin credenciales puestas no entra nadie (no hay usuario ni clave por defecto).</summary>

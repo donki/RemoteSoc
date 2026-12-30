@@ -9,8 +9,9 @@ public static class ApiHeaders
     public const string AccessKey = "X-RemoteSoc-Key";
 }
 
-/// <summary>Login del API de gestión (ver lista de dispositivos, crear sesiones).</summary>
-public record LoginRequest(string User, string Password, string? Code = null);
+/// <summary>Login del API de gestión (ver lista de dispositivos, crear sesiones). <paramref name="Device"/> es el nombre con el que se
+/// recuerda el dispositivo.</summary>
+public record LoginRequest(string User, string Password, string? Code = null, string? Device = null);
 
 public record LoginResponse(string ApiToken);
 

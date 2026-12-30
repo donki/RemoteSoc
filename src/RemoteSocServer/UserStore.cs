@@ -41,7 +41,10 @@ internal sealed class UserStore(string path, TimeProvider? time = null)
 
     /// <summary>Junto al servidor, o donde diga Web:AdminFile.</summary>
     public static UserStore From(IConfiguration config, TimeProvider? time = null) =>
-        new(config["Web:AdminFile"] is { Length: > 0 } other ? other : Path.Combine(AppContext.BaseDirectory, FileName), time);
+        new(PathFrom(config), time);
+
+    public static string PathFrom(IConfiguration config) =>
+        config["Web:AdminFile"] is { Length: > 0 } other ? other : Path.Combine(AppContext.BaseDirectory, FileName);
 
     /// <summary>¿Hay cuentas? Un fichero dañado cuenta como que sí: la cuenta de la configuración no vuelve a valer.</summary>
     public bool Exists => File.Exists(path);

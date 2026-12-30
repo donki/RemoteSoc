@@ -187,6 +187,7 @@ public partial class MainActivity : Activity
         var cert = AddField(layout, S.T("Huella SHA-256 del certificado", "Certificate SHA-256 fingerprint"), _cfg.ServerCertSha256);
         if (_cfg.Session.Length > 0)
             dialog.AddAction(Resource.Drawable.ic_user, S.T($"Cerrar la sesión de «{_cfg.User}»", $"Sign out “{_cfg.User}”"), () => _ = SignOutAsync());
+        dialog.AddAction(Resource.Drawable.ic_guide, S.T("Guía", "Guide"), () => ShowGuide(0));
         var passwords = new Dictionary<string, string>();   // las que vengan en una configuración pegada
         var version = Label("RemoteSoc v" + AppVersion.Current, 12);
         version.SetPadding(0, Dp(12), 0, 0);
@@ -221,7 +222,7 @@ public partial class MainActivity : Activity
 
     private static string Explain(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
     {
-        System.Net.HttpStatusCode.Unauthorized => S.T("Tu sesión ha caducado. Entra otra vez.", "Your session has expired. Sign in again."),
+        System.Net.HttpStatusCode.Unauthorized => S.T("Tu sesión se ha cerrado. Entra otra vez.", "You have been signed out. Sign in again."),
         System.Net.HttpStatusCode.Forbidden => S.T("La contraseña de conexión no es correcta o el equipo se ha desconectado.", "The connection password is wrong or the computer has gone offline."),
         System.Net.HttpStatusCode.TooManyRequests => S.T("Demasiados intentos con claves erróneas. Espera cinco minutos.", "Too many attempts with wrong credentials. Wait five minutes."),
         _ => S.T("No se llega al servidor. Comprueba la red y la dirección en Ajustes.", "The server cannot be reached. Check the network and the address in Settings."),

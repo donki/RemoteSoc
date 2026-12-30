@@ -27,7 +27,7 @@ public sealed class ClientConfig
     public string ServerCertSha256 { get; set; } = "";
     /// <summary>Con qué usuario se entró la última vez (solo en los gestores). La contraseña no se guarda.</summary>
     public string User { get; set; } = "";
-    /// <summary>La sesión abierta: caduca sola y hay que volver a entrar.</summary>
+    /// <summary>La sesión abierta. Vale hasta que se cierra o se quita la confianza a este equipo en la web.</summary>
     public string Session { get; set; } = "";
     public string DeviceId { get; set; } = "";
     public string Alias { get; set; } = "";

@@ -77,6 +77,41 @@ public sealed class SecurityTests
         Assert.False(Valid(token));
         Assert.False(Valid(token));
 
+        // Con fichero, el dispositivo se recuerda: no caduca y sobrevive al reinicio, pero en el fichero no está la sesión.
+        using var dir = new TempDir();
+        var file = dir.File("devices.json");
+        var trusted = new SessionTable(clock, file);
+        string? stamp = "s";
+        string? Who(SessionTable t, string s) => t.UserOf(s, _ => stamp);
+        var phone = trusted.Open("ana", "s", " Mi\nmóvil ", "10.0.0.1");
+        var shared = trusted.Open("", "s");
+        Assert.DoesNotContain(phone, File.ReadAllText(file));
+        clock.Advance(TimeSpan.FromDays(400));
+        Assert.Equal("ana", Who(trusted, phone));
+        Assert.Null(Who(trusted, shared));   // la cuenta compartida no es un dispositivo
+        var restarted = new SessionTable(clock, file);
+        Assert.Equal("ana", Who(restarted, phone));
+        var d = Assert.Single(restarted.Devices(_ => stamp));
+        Assert.Equal(("ana", "Mimóvil", "10.0.0.1", clock.GetUtcNow()), (d.User, d.Device, d.Address, d.Used));
+        stamp = null;   // no se ha podido leer la cuenta: no entra, pero no se olvida
+        Assert.Null(Who(restarted, phone));
+        stamp = "s";
+        Assert.Equal("ana", Who(restarted, phone));
+        Assert.False(restarted.Forget(d.Id, "otra"));
+        Assert.True(restarted.Forget(d.Id, "Ana"));
+        Assert.False(restarted.Forget(d.Id));
+        Assert.Null(Who(new SessionTable(clock, file), phone));
+        phone = restarted.Open("ana", "s");
+        stamp = "otra contraseña";
+        Assert.Null(Who(restarted, phone));
+        stamp = "s";
+        Assert.Null(Who(restarted, phone));
+        phone = restarted.Open("ana", "s");
+        restarted.Close(phone);
+        Assert.Null(Who(new SessionTable(clock, file), phone));
+        File.WriteAllText(file, "roto");
+        Assert.Empty(new SessionTable(clock, file).Devices(_ => stamp));
+
         // Aunque no se deje de usar, a los siete días hay que volver a entrar.
         token = sessions.Open("u", "");
         for (int h = 0; h < 7 * 24; h++) { clock.Advance(TimeSpan.FromHours(1)); Assert.True(Valid(token)); }
@@ -430,10 +465,10 @@ public sealed class TextTests
                     Assert.Contains(Sta.All<Label>(f), l => l.Text.Contains(AppVersion.Current, StringComparison.Ordinal));
                     Sta.All<Button>(f).Single(b => b.Text == "English").PerformClick();
                 };
-                Assert.Equal(AboutDialog.Result.LanguageChanged, AboutDialog.Open(cfg));
+                Assert.True(AboutDialog.Open(cfg));
                 Assert.Equal("en", cfg.Language);
-                UiHooks.DialogShown = f => Sta.All<Button>(f).Single(b => b.Text == "Guía").PerformClick();
-                Assert.Equal(AboutDialog.Result.Guide, AboutDialog.Open(cfg));
+                UiHooks.DialogShown = f => Sta.All<Button>(f).Single(b => b.AccessibleName == "Cerrar").PerformClick();
+                Assert.False(AboutDialog.Open(cfg));
 
                 // La guía: el botón del paso lo hace y su estado cambia; al final se cierra.
                 bool done = false;

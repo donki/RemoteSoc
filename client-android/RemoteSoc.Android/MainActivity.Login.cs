@@ -1,6 +1,7 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Graphics.Drawables;
+using Android.OS;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
@@ -22,7 +23,7 @@ public partial class MainActivity
         _api = null;
         _devices = [];
         _list.Adapter = new DeviceAdapter(this, _devices);
-        _status.Text = expired ? S.T("Tu sesión ha caducado. Entra otra vez.", "Your session has expired. Sign in again.") : S.T("Entra con tu usuario para ver los equipos.", "Sign in with your user to see the computers.");
+        _status.Text = expired ? S.T("Tu sesión se ha cerrado. Entra otra vez.", "You have been signed out. Sign in again.") : S.T("Entra con tu usuario para ver los equipos.", "Sign in with your user to see the computers.");
         _empty.Visibility = ViewStates.Gone;
         SocDialog.WhenNoneOpen(() => { if (_cfg.Session.Length == 0) ShowLogin(); });
     }
@@ -32,13 +33,16 @@ public partial class MainActivity
         if (_loginOpen || IsFinishing || IsDestroyed) return;
         if (ServerAddresses.Parse(_cfg.Server).Count == 0) { ShowSettings(); return; }
         _loginOpen = true;
-        var api = new RemoteSocApiClient(CreateHttp());
+        var api = new RemoteSocApiClient(CreateHttp()) { DeviceName = $"{Build.Manufacturer} {Build.Model}".Trim() };
         var dialog = new SocDialog(this, S.T("Entrar en RemoteSoc", "Sign in to RemoteSoc"));
         dialog.Closed += () => _loginOpen = false;
 
         var first = new LinearLayout(this) { Orientation = Orientation.Vertical };
         var user = AddField(first, S.T("Usuario", "User"), _cfg.User);
         var password = AddField(first, S.T("Contraseña", "Password"), "", secret: true);
+        var trust = Label(S.T("Este dispositivo se recordará: no tendrás que volver a entrar.", "This device will be remembered: you will not have to sign in again."), 13);
+        trust.SetPadding(0, Dp(8), 0, 0);
+        first.AddView(trust);
         dialog.Body.AddView(first);
         var second = new LinearLayout(this) { Orientation = Orientation.Vertical, Visibility = ViewStates.Gone };
         dialog.Body.AddView(second);
@@ -97,8 +101,8 @@ public partial class MainActivity
     {
         if (step is { Secret: { } secret, Uri: { } uri, Qr: { } rows })
         {
-            var text = Label(S.T("Pon esta clave en tu aplicación de códigos y escribe el que te enseñe. Desde ahora se pedirá siempre, además de la contraseña. Guárdala: es la única vez que se ve.",
-                "Put this key in your authenticator app and type the code it shows. From now on it is always asked for, besides the password. Keep it safe: it is only shown now."), 15);
+            var text = Label(S.T("Pon esta clave en tu aplicación de códigos y escribe el que te enseñe. Se pedirá, además de la contraseña, al entrar en la web o en otro dispositivo. Guárdala: es la única vez que se ve.",
+                "Put this key in your authenticator app and type the code it shows. It is asked for, besides the password, when you sign in on the web page or on another device. Keep it safe: it is only shown now."), 15);
             text.SetTextColor(AndroidTheme.Text(this));
             text.SetPadding(0, Dp(6), 0, Dp(8));
             to.AddView(text);

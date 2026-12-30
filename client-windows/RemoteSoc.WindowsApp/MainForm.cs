@@ -211,14 +211,14 @@ public sealed class MainForm : ChromeForm
 
     internal static string LoginError(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
     {
-        System.Net.HttpStatusCode.Unauthorized => L.T("Tu sesión ha caducado. Entra otra vez."),
+        System.Net.HttpStatusCode.Unauthorized => L.T("Tu sesión se ha cerrado. Entra otra vez."),
         System.Net.HttpStatusCode.TooManyRequests => L.T("Demasiados intentos con claves erróneas. Espera cinco minutos."),
         _ => L.T("No se llega al servidor. Comprueba la red y la dirección en Ajustes."),
     };
 
     internal static string ConnectError(Exception ex) => (ex as HttpRequestException)?.StatusCode switch
     {
-        System.Net.HttpStatusCode.Unauthorized => L.T("Tu sesión ha caducado. Entra otra vez."),
+        System.Net.HttpStatusCode.Unauthorized => L.T("Tu sesión se ha cerrado. Entra otra vez."),
         System.Net.HttpStatusCode.Forbidden => L.T("No se pudo conectar: la contraseña de conexión no es correcta o el equipo se ha desconectado."),
         System.Net.HttpStatusCode.TooManyRequests => L.T("Demasiados intentos con claves erróneas. Espera cinco minutos."),
         _ => L.T("No se pudo conectar: no se llega al servidor. Comprueba la red e inténtalo otra vez."),
@@ -343,7 +343,7 @@ public sealed class MainForm : ChromeForm
         AutoStart.Apply(_cfg.AutoStart); // arranque con Windows (activo por defecto)
 
         _http = UiHooks.CreateHttp(_cfg); // HTTPS
-        _api = new RemoteSocApiClient(_http);
+        _api = new RemoteSocApiClient(_http) { DeviceName = _cfg.Alias };
         _api.Resume(_cfg.Session);
 
         _clip = new ClipboardBridge(this);
@@ -402,12 +402,12 @@ public sealed class MainForm : ChromeForm
         bool expired = _cfg.Session.Length > 0;
         _needsSignIn = true;
         _api!.Resume("");
-        if (expired) { _cfg.Session = ""; _cfg.Save(); FileLog.Info("La sesión ha caducado: hay que volver a entrar"); }
+        if (expired) { _cfg.Session = ""; _cfg.Save(); FileLog.Info("El servidor ya no acepta la sesión: hay que volver a entrar"); }
         _devices = [];
         ShowSignedIn();
         SetPill(false);
         _statusPill.Text = L.T("● Sin entrar");
-        ShowHint(expired ? L.T("Tu sesión ha caducado. Entra otra vez.") : L.T("Entra con tu usuario para ver los equipos."));
+        ShowHint(expired ? L.T("Tu sesión se ha cerrado. Entra otra vez.") : L.T("Entra con tu usuario para ver los equipos."));
     }
 
     private void ShowSignedIn()
@@ -597,7 +597,7 @@ public sealed class MainForm : ChromeForm
     ];
 
     private void OpenGuide() => GuideDialog.Open(_cfg, GuideSteps());
-    private void OpenAbout() => ShowAbout(_cfg, GuideSteps, () => { _reallyExit = true; Close(); });
+    private void OpenAbout() => ShowAbout(_cfg, () => { _reallyExit = true; Close(); });
 
     private void OpenCloud() => EditCloud(_cfg, () => { _reallyExit = true; Close(); });
 

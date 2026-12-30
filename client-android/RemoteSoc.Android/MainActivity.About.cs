@@ -6,7 +6,7 @@ using RemoteSoc.Protocol;
 
 namespace RemoteSoc.Android;
 
-/// <summary>«Acerca de», novedades y guía paso a paso.</summary>
+/// <summary>Novedades y guía paso a paso.</summary>
 public partial class MainActivity
 {
     /// <summary>Al abrir: sin servidor todavía, la guía; tras una versión nueva, las novedades; si aún no ha salido, la guía.</summary>
@@ -16,47 +16,33 @@ public partial class MainActivity
         if (AndroidConfig.Get(this, "seen") != AppVersion.Current)
         {
             AndroidConfig.Set(this, "seen", AppVersion.Current);
-            if (guideSeen || !empty) { ShowNews(); return; }
+            if (guideSeen || !empty) { ShowNews(this); return; }
         }
         if (!guideSeen) ShowGuide(0);
     }
 
-    private void ShowAbout()
+    private void ShowAbout() => StartActivity(new Intent(this, typeof(AboutActivity)));
+
+    private string? _shownLanguage;
+
+    /// <summary>Si en «Acerca de» se ha elegido otro idioma, la pantalla se rehace.</summary>
+    protected override void OnResume()
     {
-        var d = new SocDialog(this, S.T("Acerca de RemoteSoc", "About RemoteSoc"));
-        var brand = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        brand.SetGravity(GravityFlags.CenterVertical);
-        var logo = new ImageView(this);
-        logo.SetImageResource(Resource.Mipmap.appicon);
-        brand.AddView(logo, new LinearLayout.LayoutParams(Dp(56), Dp(56)) { RightMargin = Dp(12) });
-        var name = Label("RemoteSoc v" + AppVersion.Current + "\nSocratic", 15);
-        name.SetTextColor(AndroidTheme.Text(this));
-        brand.AddView(name);
-        d.Body.AddView(brand);
-        d.AddText(S.T("Control remoto de tus equipos con tu propio servidor.", "Remote control of your computers with your own server."));
-        d.AddAction(Resource.Drawable.ic_news, S.T("Novedades", "What's new"), ShowNews);
-        d.AddAction(Resource.Drawable.ic_guide, S.T("Guía", "Guide"), () => ShowGuide(0));
-        d.AddAction(Resource.Drawable.ic_code, S.T("Código en GitHub", "Code on GitHub"), () => Browse(new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(AppTexts.SourceUrl))), close: false);
-        d.AddAction(Resource.Drawable.ic_mail, S.T("Contacto", "Contact"), () => Browse(new Intent(Intent.ActionSendto, global::Android.Net.Uri.Parse("mailto:" + AppTexts.ContactEmail))), close: false);
-        d.AddText(S.T("Idioma", "Language"), heading: true);
-        d.AddLanguages(code => { S.Chosen = code; AndroidConfig.Set(this, "language", code); Recreate(); });
-        foreach (var section in AppTexts.Legal(S.Language))
-        {
-            d.AddText(section.Title, heading: true);
-            foreach (var line in section.Lines) d.AddText(line);
-        }
-        d.Show(S.T("Cerrar", "Close"), () => true, cancel: false);
+        base.OnResume();
+        bool changed = _shownLanguage is not null && _shownLanguage != S.Language;
+        _shownLanguage = S.Language;
+        if (changed) Recreate();
     }
 
-    private void Browse(Intent intent)
+    internal static void Browse(Context c, Intent intent)
     {
-        try { StartActivity(intent); }
-        catch (ActivityNotFoundException) { Toast.MakeText(this, intent.DataString, ToastLength.Long)?.Show(); }   // sin aplicación que lo abra, al menos se ve
+        try { c.StartActivity(intent); }
+        catch (ActivityNotFoundException) { Toast.MakeText(c, intent.DataString, ToastLength.Long)?.Show(); }   // sin aplicación que lo abra, al menos se ve
     }
 
-    private void ShowNews()
+    internal static void ShowNews(Context c)
     {
-        var d = new SocDialog(this, S.T("Novedades de RemoteSoc", "What's new in RemoteSoc"));
+        var d = new SocDialog(c, S.T("Novedades de RemoteSoc", "What's new in RemoteSoc"));
         foreach (var version in AppTexts.News(S.Language))
         {
             d.AddText("v" + version.Title, heading: true);
@@ -90,7 +76,7 @@ public partial class MainActivity
             steps.Add(new(S.T("Actualizaciones", "Updates"),
                 S.T("RemoteSoc busca versiones nuevas al abrirse. Para instalarlas, Android pide que le des permiso una vez.", "RemoteSoc looks for new versions when it opens. To install them, Android asks you to allow it once."),
                 true, () => OperatingSystem.IsAndroidVersionAtLeast(26) && PackageManager!.CanRequestPackageInstalls(), Resource.Drawable.ic_download, S.T("Dar permiso", "Allow"),
-                () => Browse(new Intent(global::Android.Provider.Settings.ActionManageUnknownAppSources, global::Android.Net.Uri.Parse("package:" + PackageName)))));
+                () => Browse(this, new Intent(global::Android.Provider.Settings.ActionManageUnknownAppSources, global::Android.Net.Uri.Parse("package:" + PackageName)))));
         return steps;
     }
 

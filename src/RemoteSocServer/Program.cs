@@ -96,7 +96,7 @@ app.MapPost("/api/login", (LoginRequest req, HttpContext http, RegistryStore sto
 {
     var (user, step, refused) = WebConsole.SignIn(http, req, store, users, limiter, log);
     if (step is not null) return Results.Json(step, statusCode: StatusCodes.Status401Unauthorized);   // para un programa antiguo es un «no» normal
-    return refused ?? Results.Ok(new LoginResponse(store.ApiSessions.Open(user!, ApiStamp(users)(user!)!)));
+    return refused ?? Results.Ok(new LoginResponse(store.ApiSessions.Open(user!, ApiStamp(users)(user!)!, req.Device, ClientIp(http))));
 });
 
 app.MapPost("/api/logout", (HttpRequest http, RegistryStore store) =>

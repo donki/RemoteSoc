@@ -131,25 +131,6 @@ internal sealed class SocDialog
         return t;
     }
 
-    /// <summary>«Español» y «English» con su bandera; el elegido, relleno.</summary>
-    public void AddLanguages(Action<string> chosen)
-    {
-        var row = new LinearLayout(_context) { Orientation = Orientation.Horizontal };
-        foreach (var (code, name, flag) in new[] { ("es", "Español", Resource.Drawable.ic_flag_es), ("en", "English", Resource.Drawable.ic_flag_us) })
-        {
-            bool active = code == S.Language;
-            var b = new TextView(_context) { Text = name, TextSize = 15, Gravity = GravityFlags.Center, CompoundDrawablePadding = Dp(8), Clickable = true, Focusable = true, Selected = active };
-            b.SetTextColor(active ? Color.White : AndroidTheme.PrimaryText(_context));
-            b.SetCompoundDrawablesRelativeWithIntrinsicBounds(flag, 0, 0, 0);
-            b.SetPadding(Dp(12), 0, Dp(12), 0);
-            b.SetMinHeight(Dp(48));
-            b.Background = active ? AndroidTheme.Rounded(AndroidTheme.Primary, Dp(10)) : AndroidTheme.Rounded(AndroidTheme.Surface(_context), Dp(10), AndroidTheme.Divider(_context), Math.Max(1, Dp(1)));
-            b.Click += (_, _) => { if (!active) { _dialog.Dismiss(); chosen(code); } };
-            row.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) { RightMargin = Dp(8), TopMargin = Dp(6) });
-        }
-        Body.AddView(row);
-    }
-
     /// <summary>Fila con icono que cierra el cuadro y hace algo.</summary>
     public void AddAction(int icon, string name, Action click, bool close = true)
     {

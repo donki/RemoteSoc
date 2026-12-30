@@ -260,7 +260,7 @@ public sealed class RemoteForm : ChromeForm
     ];
 
     private void OpenGuide() => GuideDialog.Open(_cfg, GuideSteps());
-    private void OpenAbout() => ShowAbout(_cfg, GuideSteps, () => { _reallyExit = true; Close(); });
+    private void OpenAbout() => ShowAbout(_cfg, () => { _reallyExit = true; Close(); });
 
     private void OpenCloud() => EditCloud(_cfg, () => { _reallyExit = true; Close(); });
 

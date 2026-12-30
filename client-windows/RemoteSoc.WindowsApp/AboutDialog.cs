@@ -30,14 +30,16 @@ internal sealed class LanguageButtons : FlowLayoutPanel
     public string Selected { get; private set; } = L.Language;
     public event Action? Chosen;
 
-    public LanguageButtons()
+    /// <param name="width">Ancho de cada botón; 0 = el justo.</param>
+    public LanguageButtons(int width = 0)
     {
         AutoSize = true;
         BackColor = Color.Transparent;
         Margin = Padding.Empty;
-        Padding = new Padding(0, 0, 0, 10);
+        Padding = new Padding(0, 0, 0, width > 0 ? 0 : 10);
         AccessibleName = L.T("Idioma");
         _buttons = [Create("es", "Español"), Create("en", "English")];
+        if (width > 0) { foreach (var b in _buttons) b.Width = width; _buttons[1].Margin = Padding.Empty; }
         Controls.AddRange(_buttons);
         Mark();
     }
@@ -55,54 +57,146 @@ internal sealed class LanguageButtons : FlowLayoutPanel
     }
 }
 
-/// <summary>«Acerca de»: versión, contacto, idioma, privacidad, licencia y aviso legal (anexo E de la constitución).</summary>
+/// <summary>Tarjeta de «Acerca de»: una columna, esquinas redondeadas y, si va sobre la página, una sombra suave.</summary>
+internal sealed class AboutCard : TableLayoutPanel
+{
+    private const int Shadow = 3;
+    private readonly int _radius;
+    private readonly bool _raised;
+
+    public AboutCard(Color fill, int radius, bool raised, Padding padding)
+    {
+        (_radius, _raised) = (radius, raised);
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        BackColor = fill;
+        ColumnCount = 1;
+        ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        Padding = padding;
+        Margin = Padding.Empty;
+    }
+
+    /// <summary>Añade algo debajo, a <paramref name="gap"/> de lo anterior: centrado o a todo lo ancho.</summary>
+    public AboutCard Add(Control c, int gap = 0, bool center = false)
+    {
+        c.Anchor = center ? AnchorStyles.None : AnchorStyles.Left | AnchorStyles.Right;
+        c.Margin = new Padding(0, gap, 0, 0);
+        RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Controls.Add(c, 0, RowCount++);
+        return this;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Parent?.BackColor ?? Theme.Current.PageBackground);
+        RectangleF r = ClientRectangle;
+        if (_raised)
+        {
+            int s = LogicalToDeviceUnits(Shadow);
+            r.Inflate(-s, -s);
+            for (int i = s; i > 0; i--)
+            {
+                var shade = r;
+                shade.Inflate(i, i);
+                shade.Offset(0, 1);
+                Theme.FillRound(e.Graphics, shade, LogicalToDeviceUnits(_radius) + i, Color.FromArgb(10, Color.Black));
+            }
+        }
+        Theme.FillRound(e.Graphics, r, LogicalToDeviceUnits(_radius), BackColor);
+    }
+}
+
+/// <summary>
+/// «Acerca de», con las mismas tarjetas, medidas y textos que en las demás aplicaciones de escritorio del catálogo (constitución,
+/// A.9): cabecera, novedades, contacto, otras versiones, idioma, privacidad, licencia y aviso legal.
+/// </summary>
 internal sealed class AboutDialog : SocDialog
 {
-    internal enum Result { None, LanguageChanged, Guide }
+    private const int CardWidth = 500, TextWidth = 440;
+    private bool _languageChanged;
 
-    private const int TextWidth = 410;
-    private Result _result;
-
-    private AboutDialog(ClientConfig cfg) : base(L.T("Acerca de RemoteSoc"), 480, 520)
+    private AboutDialog(ClientConfig cfg) : base(L.T("Acerca de RemoteSoc"), 560, 720, cards: true)
     {
-        var logo = new PictureBox { Size = new Size(56, 56), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent, Margin = new Padding(0, 0, 12, 0), Image = Icon?.ToBitmap() };
-        var brand = Row(logo, new Label { AutoSize = true, BackColor = Color.Transparent, ForeColor = Theme.Current.TextPrimary, Font = Theme.Title, UseMnemonic = false,
-            Text = $"RemoteSoc{Environment.NewLine}v{AppVersion.Current} · Socratic", Margin = new Padding(0, 6, 0, 0) });
+        var t = Theme.Current;
+        ClientSize = new Size(560, Math.Min(720, Screen.PrimaryScreen!.WorkingArea.Height * 96 / DeviceDpi - 60));
+        var legal = AppTexts.Legal(L.Language);
 
-        var news = Action(Glyphs.News, L.T("Novedades"), NewsDialog.Open);
-        var guide = Action(Glyphs.Guide, L.T("Guía"), () => Finish(Result.Guide));
-        var code = Action(Glyphs.Code, L.T("Código en GitHub"), () => Browse(AppTexts.SourceUrl));
-        var contact = Action(Glyphs.Mail, L.T("Contacto"), () => Browse("mailto:" + AppTexts.ContactEmail));
-        var language = new LanguageButtons();
-        language.Chosen += () => { cfg.Language = language.Selected; cfg.Save(); Finish(Result.LanguageChanged); };
+        var logo = new PictureBox { Size = new Size(84, 84), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Transparent, Image = Logo() };
+        var head = Page(27, 25).Add(logo, center: true)
+            .Add(Text("RemoteSoc", Theme.AppName, t.PrimaryText, true), 10, true)
+            .Add(Text("v" + AppVersion.Current, Theme.Version, t.TextSecondary, true), 6, true)
+            .Add(Text(L.T("Control remoto de tus equipos con tu propio servidor."), Theme.Small, t.TextSecondary, true), 10, true)
+            .Add(Text("Socratic", Theme.Small, t.TextSecondary, true), 10, true);
 
-        List<Control> parts = [brand, Paragraph(L.T("Control remoto de tus equipos con tu propio servidor."), TextWidth), Row(news, guide), Row(code, contact), Heading(L.T("Idioma")), language];
-        foreach (var section in AppTexts.Legal(L.Language))
-        {
-            parts.Add(Heading(section.Title));
-            parts.AddRange(section.Lines.Select(l => Paragraph(l, TextWidth)));
-        }
-        Stack([.. parts]);
-        AddButton(Glyphs.Ok, L.T("Cerrar"), ButtonKind.Primary, DialogResult.OK);
+        var news = Page().Add(Heading(L.T("Novedades"))).Add(Wide(Glyphs.News, L.T("Ver las novedades"), NewsDialog.Open), 10);
+
+        var contact = Page().Add(Heading(L.T("Contacto")))
+            .Add(Link(L.T("Escribir al autor"), "mailto:" + AppTexts.ContactEmail), 10, true)
+            .Add(Text(L.T("Sugerencias, fallos o ideas: todo se lee."), Theme.Small, t.TextSecondary, true), 8, true);
+
+        var also = Page().Add(Heading(L.T("También disponible en")))
+            .Add(Link(L.T("Todas las versiones en GitHub (APK y EXE)"), AppTexts.SourceUrl + "/releases"), 10, true)
+            .Add(Text(L.T("Entra con el mismo usuario en el móvil y en el PC."), Theme.Small, t.TextSecondary, true), 8, true);
+
+        var buttons = new LanguageButtons(230);
+        buttons.Chosen += () => { cfg.Language = buttons.Selected; cfg.Save(); _languageChanged = true; Close(); };
+        var language = Page().Add(Heading(L.T("Idioma"))).Add(buttons, 10)
+            .Add(Text(L.T("El idioma se aplica al momento."), Theme.Small, t.TextSecondary, true), 8, true);
+
+        var privacy = Page().Add(Heading(legal[0].Title, t.SuccessText));
+        foreach (var line in legal[0].Lines) privacy.Add(Text(line, Theme.Body, t.TextSecondary), 8);
+
+        var license = Page().Add(Heading(legal[1].Title));
+        foreach (var line in legal[1].Lines.SkipLast(1)) license.Add(Text(line, Theme.Body, t.TextSecondary), 8);
+        license.Add(Text(legal[1].Lines[^1], Theme.Small, t.TextSecondary), 8);
+
+        var surface = new AboutCard(t.WarningSurface, 8, false, new Padding(15));
+        foreach (var (line, i) in legal[2].Lines.SkipLast(1).Select((l, i) => (l, i))) surface.Add(Text(line, Theme.Body, t.TextSecondary, width: TextWidth - 30), i == 0 ? 0 : 10);
+        var warning = new AboutCard(Theme.Danger, 6, false, new Padding(12));
+        warning.Add(Text(legal[2].Lines[^1], Theme.BodyStrong, Color.White, true, TextWidth - 54), center: true);
+        surface.Add(warning, 10);
+        var notice = Page().Add(Heading(legal[2].Title, t.DangerText)).Add(surface, 10);
+
+        Control[] cards = [head, news, contact, also, language, privacy, license, notice];
+        Stack([.. cards.SelectMany((c, i) => i == 0 ? new[] { c } : [new Panel { Height = 6, BackColor = t.PageBackground }, c])]);
+        AddButton(Glyphs.Cancel, "", ButtonKind.Ghost, DialogResult.OK, L.T("Cerrar"));
     }
 
-    private static Label Heading(string text) => Paragraph(text, TextWidth, Theme.Strong, Theme.Current.PrimaryText);
+    // El relleno cuenta los 3 px de la sombra.
+    private static AboutCard Page(int horizontal = 23, int vertical = 21) =>
+        new(Theme.Current.CardBackground, 16, true, new Padding(horizontal, vertical, horizontal, vertical)) { MinimumSize = new Size(CardWidth, 0) };
 
-    private static FlowLayoutPanel Row(params Control[] controls)
+    // El del propio programa, en grande: el de la ventana es de 32 px y saldría borroso.
+    private Image? Logo()
     {
-        var row = new FlowLayoutPanel { AutoSize = true, BackColor = Color.Transparent, Margin = Padding.Empty, Padding = new Padding(0, 0, 0, 10) };
-        row.Controls.AddRange(controls);
-        return row;
+        using var big = Environment.ProcessPath is { } exe ? System.Drawing.Icon.ExtractIcon(exe, 0, 256) : null;
+        return (big ?? Icon)?.ToBitmap();
     }
 
-    private static SocButton Action(string glyph, string text, Action click)
+    private static new Label Text(string text, Font font, Color color, bool center = false, int width = TextWidth) => new()
     {
-        var b = new SocButton(glyph, text, ButtonKind.Outline) { Margin = new Padding(0, 0, 8, 0) };
+        Text = text, AutoSize = true, MaximumSize = new Size(width, 0), Font = font, ForeColor = color, BackColor = Color.Transparent,
+        UseMnemonic = false, TextAlign = center ? ContentAlignment.MiddleCenter : ContentAlignment.TopLeft,
+    };
+
+    private static Label Heading(string text, Color? color = null) => Text(text, Theme.Title, color ?? Theme.Current.PrimaryText);
+
+    private static SocButton Wide(string glyph, string text, Action click)
+    {
+        var b = new SocButton(glyph, text, ButtonKind.Outline);
         b.Click += (_, _) => click();
         return b;
     }
 
-    private void Finish(Result result) { _result = result; Close(); }
+    private static LinkLabel Link(string text, string url)
+    {
+        var t = Theme.Current;
+        var l = new LinkLabel { Text = text, AutoSize = true, MaximumSize = new Size(TextWidth, 0), Font = Theme.Body, BackColor = Color.Transparent, UseMnemonic = false, LinkColor = t.PrimaryText, ActiveLinkColor = t.PrimaryText, VisitedLinkColor = t.PrimaryText };
+        l.LinkClicked += (_, _) => Browse(url);
+        return l;
+    }
 
     private static void Browse(string url)
     {
@@ -114,11 +208,12 @@ internal sealed class AboutDialog : SocDialog
         }
     }
 
-    public static Result Open(ClientConfig cfg)
+    /// <summary>Lo enseña y devuelve si se ha cambiado el idioma.</summary>
+    public static bool Open(ClientConfig cfg)
     {
         using var d = new AboutDialog(cfg);
         UiHooks.ShowDialog(d);
-        return d._result;
+        return d._languageChanged;
     }
 }
 

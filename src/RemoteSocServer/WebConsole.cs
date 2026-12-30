@@ -169,6 +169,17 @@ internal static class WebConsole
             Done(ctx, $"deja (administra: {req.Admin}, puede entrar: {req.Enabled}) a", name, users.SetAccess(name, req.Admin, req.Enabled)));
         manage.MapPost("/{name}/delete", (string name, HttpContext ctx) => Done(ctx, "borra a", name, users.Remove(name)));
 
+        // Los programas donde ya se ha entrado: cada cual ve los suyos y quien administra, todos.
+        bool IsAdmin(HttpContext ctx) => users.Find(Me(ctx)) is { IsAdmin: true };
+        signedIn.MapGet("/trusted", (HttpContext ctx, RegistryStore store) => Results.Ok(store.ApiSessions.Devices(users.Stamp)
+            .Where(d => IsAdmin(ctx) || d.User.Equals(Me(ctx), StringComparison.OrdinalIgnoreCase))));
+        signedIn.MapPost("/trusted/{id}/delete", (string id, HttpContext ctx, RegistryStore store) =>
+        {
+            if (!store.ApiSessions.Forget(id, IsAdmin(ctx) ? null : Me(ctx))) return Results.NotFound();
+            log.LogWarning("Web: '{User}' quita la confianza a un dispositivo desde {Ip}", Me(ctx), Address(ctx));
+            return Results.NoContent();
+        });
+
         // La cuenta que comparten los programas anteriores a los usuarios, que no pide código.
         signedIn.MapPost("/shared", (Shared req, HttpContext ctx) =>
         {

@@ -82,7 +82,10 @@ Windows.
   estos, además, la clave de acceso del servidor y la contraseña de conexión del equipo. Quien entra puede ver las contraseñas
   de los equipos, que el servidor tiene solo en memoria mientras están conectados.
 - De cada usuario el servidor guarda la contraseña derivada (PBKDF2-SHA512) y el secreto de los códigos cifrado con ella. La
-  sesión caduca a las 12 horas sin uso, a los siete días o al reiniciar el servidor.
+  sesión de la web caduca a las 12 horas sin uso, a los siete días o al reiniciar el servidor.
+- Los programas recuerdan el dispositivo: solo se entra la primera vez. Deja de valer al cerrar la sesión, al cambiar la contraseña,
+  al desactivar al usuario o al quitarle la confianza en la web, en «Usuarios» o «Mi cuenta». El servidor guarda la huella
+  (SHA-256) de cada sesión, no la sesión.
 - La cuenta de `Api:User` no pide código: solo sirve para publicar versiones y renovar la contraseña de `admin`. Mientras esté
   marcada «Programas sin actualizar» en «Usuarios», también deja entrar a los programas anteriores a la 2026.12.30.2.
 - Un equipo que solo se deja controlar se registra con la clave de acceso, sin usuario: puede no haber nadie delante.

@@ -35,6 +35,9 @@ public sealed class RemoteSocApiClient(HttpClient http)
     /// <summary>La sesión abierta, para seguir con ella la próxima vez que se abra el programa. Vacía si no se ha entrado.</summary>
     public string Token { get; private set; } = "";
 
+    /// <summary>Con qué nombre se recuerda este dispositivo en la web del servidor.</summary>
+    public string DeviceName { get; init; } = "";
+
     /// <summary>Sigue con una sesión abierta antes; si ya no vale, la primera llamada da un 401.</summary>
     public void Resume(string token)
     {
@@ -47,7 +50,7 @@ public sealed class RemoteSocApiClient(HttpClient http)
     /// <exception cref="HttpRequestException">401 si los datos no valen; 429 si ha habido demasiados intentos.</exception>
     public async Task<LoginStep?> SignInAsync(string user, string password, string code = "", CancellationToken ct = default)
     {
-        using var resp = await http.PostAsJsonAsync("/api/login", new LoginRequest(user, password, code), Json, ct);
+        using var resp = await http.PostAsJsonAsync("/api/login", new LoginRequest(user, password, code, DeviceName), Json, ct);
         if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && resp.Content.Headers.ContentType?.MediaType == "application/json"
             && await resp.Content.ReadFromJsonAsync<LoginStep>(Json, ct) is { } step) return step;
         resp.EnsureSuccessStatusCode();

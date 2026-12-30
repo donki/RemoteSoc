@@ -1,3 +1,7 @@
+# 2026.12.30.3
+The programs remember the device: you only sign in the first time.
+Remove a lost device on the web page, in “Users” or “My account”.
+“About” now looks like the one in the other Socratic apps.
 # 2026.12.30.2
 Each person signs in with their user, password and a one-time code, on the web page and in the programs.
 Manage the users on your server web page: add, disable, delete or give a new password.

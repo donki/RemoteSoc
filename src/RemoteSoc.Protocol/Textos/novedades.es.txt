@@ -1,3 +1,7 @@
+# 2026.12.30.3
+Los programas recuerdan el dispositivo: solo tienes que entrar la primera vez.
+Quita la confianza a un dispositivo perdido en la web, en «Usuarios» o «Mi cuenta».
+«Acerca de» es ahora como en las demás aplicaciones de Socratic.
 # 2026.12.30.2
 Cada persona entra con su usuario, su contraseña y un código de un solo uso, en la web y en los programas.
 Gestiona los usuarios en la web de tu servidor: añade, desactiva, borra o da una contraseña nueva.

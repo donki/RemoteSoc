@@ -277,18 +277,20 @@ public sealed class WebTests
         var admin = users.NewAdminPassword();
         await using var f = Server(("Web:AdminFile", dir.File("admin.json")));
         Add(f, "A", "clave-de-a");
+        byte[] bossSecret = [];
         async Task<HttpClient> Enter(string user, string password)
         {
             var http = Browser(f);
             var step = await (await http.PostAsJsonAsync("/web/login", new LoginRequest(user, password))).Content.ReadFromJsonAsync<LoginStep>();
-            Assert.Equal(HttpStatusCode.NoContent, (await http.PostAsJsonAsync("/web/login", new LoginRequest(user, password, Totp.Code(FromBase32(step!.Secret!), Totp.Step(DateTimeOffset.UtcNow))))).StatusCode);
+            bossSecret = FromBase32(step!.Secret!);
+            Assert.Equal(HttpStatusCode.NoContent, (await http.PostAsJsonAsync("/web/login", new LoginRequest(user, password, Totp.Code(bossSecret, Totp.Step(DateTimeOffset.UtcNow))))).StatusCode);
             return http;
         }
         RemoteSocApiClient Program()
         {
             var http = f.CreateClient();
             http.DefaultRequestHeaders.Add(ApiHeaders.AccessKey, "clave-acceso");
-            return new RemoteSocApiClient(http);
+            return new RemoteSocApiClient(http) { DeviceName = "Móvil de Ana" };
         }
         static async Task Refused(Task call) => Assert.Equal(HttpStatusCode.Unauthorized, (await Assert.ThrowsAsync<HttpRequestException>(() => call)).StatusCode);
 
@@ -321,6 +323,20 @@ public sealed class WebTests
         foreach (var path in new[] { "users", "users/admin/password", "users/ana/access", "users/admin/delete", "shared" })
             Assert.Equal(HttpStatusCode.Forbidden, (await ana.PostAsJsonAsync("/web/" + path, new { name = "x", admin = true, enabled = true, allowed = true })).StatusCode);
         Assert.DoesNotContain(ServerHost.Pass, ConfigVault.Decrypt(await (await ana.PostAsJsonAsync("/web/export", new { passphrase = Phrase, includeServer = true })).Content.ReadAsStringAsync(), Phrase));
+
+        // El programa queda como dispositivo de confianza: cada cual ve los suyos y al quitarlo hay que volver a entrar.
+        async Task<JsonElement[]> Trusted(HttpClient who) => [.. (await who.GetFromJsonAsync<JsonElement>("/web/trusted")).EnumerateArray()];
+        var second = Program();
+        Assert.Null(await second.SignInAsync("admin", admin, Totp.Code(bossSecret, Totp.Step(DateTimeOffset.UtcNow) + 1)));
+        Assert.Equal(2, (await Trusted(boss)).Length);
+        var mine = Assert.Single(await Trusted(ana));
+        Assert.Equal(("ana", "Móvil de Ana"), (mine.GetProperty("user").GetString(), mine.GetProperty("device").GetString()));
+        var other = (await Trusted(boss)).Single(d => d.GetProperty("user").GetString() == "admin").GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.NotFound, (await ana.PostAsJsonAsync($"/web/trusted/{other}/delete", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await boss.PostAsJsonAsync($"/web/trusted/{other}/delete", new { })).StatusCode);
+        await Refused(second.ListDevicesAsync());
+        Assert.Single(await program.ListDevicesAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Browser(f).GetAsync("/web/trusted")).StatusCode);
 
         // La cuenta de la configuración: solo mantenimiento, salvo que se deje entrar a los programas antiguos.
         var old = f.CreateClient();

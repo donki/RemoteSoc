@@ -295,10 +295,26 @@ async function users() {
       el('label', 'check', box, el('span', '', T('Dejar que entren con la cuenta compartida, sin código. Quítalo cuando todos los programas pidan usuario.',
         'Let them in with the shared account, without a code. Turn it off once every program asks for a user.'))));
   }
+  let trusted = null;
+  try { const r = await call('trusted'); if (r.ok) trusted = await r.json(); } catch { }
+  content.push(el('h3', '', T('Dispositivos de confianza', 'Trusted devices')), el('p', '', trusted === null ? failed() : trusted.length
+    ? T('Los programas donde ya se ha entrado. No vuelven a pedir la contraseña hasta que se les quita la confianza.', 'The programs already signed in. They do not ask for the password again until you remove them.')
+    : T('Ninguno: aún no se ha entrado desde un programa.', 'None: nobody has signed in from a program yet.')), ...(trusted ?? []).map(deviceRow));
   content.push(el('h3', '', T('Mi cuenta', 'My account') + ` · ${me.user}`), el('div', 'choices', button('key', T('Cambiar mi contraseña', 'Change my password'), ownPassword)));
   panel(data ? T('Usuarios', 'Users') : T('Mi cuenta', 'My account'), content, closePanel());
 }
 $('#users').addEventListener('click', users);
+
+function deviceRow(d) {
+  const name = d.device || T('Dispositivo sin nombre', 'Unnamed device');
+  const b = el('button', 'icon', icon('trash')), title = T('Quitar la confianza', 'Remove');
+  b.type = 'button'; b.title = title; b.setAttribute('aria-label', `${title}: ${name}`);
+  b.addEventListener('click', () => ask({ title: T('Quitar la confianza', 'Remove device'), yes: title, then: users,
+    text: T(`«${name}» tendrá que volver a entrar con usuario, contraseña y código.`, `“${name}” will have to sign in again with user, password and code.`),
+    accept: async () => { const r = await call(`trusted/${d.id}/delete`, {}); if (!r.ok && r.status !== 404) return refusal(r); } }));
+  const used = new Date(d.used).toLocaleDateString(es ? 'es' : 'en', { day: 'numeric', month: 'long', year: 'numeric' });
+  return el('div', 'card user', el('div', 'name', el('b', '', name), el('span', '', [d.user, d.address, T('último uso: ', 'last used: ') + used].filter(Boolean).join(' · '))), el('div', 'acts', b));
+}
 
 function userRow(u, mine, change) {
   const state = [u.isAdmin ? T('Administrador', 'Administrator') : T('Usuario', 'User')];
@@ -381,15 +397,20 @@ async function readTexts() {
 
 async function about() {
   try { if (!await readTexts()) return; } catch { $('#count').textContent = failed(); return; }
-  const go = (url, tab) => () => { if (tab) open(url, '_blank', 'noopener'); else location.href = url; };
-  const logo = el('img'); logo.src = '/web/icon.png'; logo.alt = ''; logo.width = logo.height = 56;
+  const card = (cls, title, ...content) => el('section', 'card about ' + cls, ...(title ? [el('h3', '', title)] : []), ...content);
+  const link = (text, url) => { const a = el('a', '', text); a.href = url; if (url.startsWith('http')) { a.target = '_blank'; a.rel = 'noopener'; } return a; };
+  const hint = text => el('p', 'hint', text), lines = all => all.map(l => el('p', '', l));
+  const logo = el('img'); logo.src = '/web/icon.png'; logo.alt = ''; logo.width = logo.height = 84;
+  const [privacy, license, legal] = texts.legal;
   panel(names.about, [
-    el('div', 'brand', logo, el('div', '', el('b', '', 'RemoteSoc'), el('span', '', `v${texts.version} · Socratic`))),
-    el('p', '', T('Control remoto de tus equipos con tu propio servidor.', 'Remote control of your computers with your own server.')),
-    el('div', 'choices', button('news', T('Novedades', "What's new"), news), button('guide', T('Guía', 'Guide'), () => guide(0)),
-      button('code', T('Código en GitHub', 'Code on GitHub'), go(texts.source, true)), button('mail', T('Contacto', 'Contact'), go('mailto:' + texts.contact))),
-    el('h3', '', T('Idioma', 'Language')), el('div', 'choices', ...languages()),
-    ...texts.legal.flatMap(s => section(s.title, s.lines)),
+    card('head', '', logo, el('b', '', 'RemoteSoc'), el('span', '', 'v' + texts.version), hint(T('Control remoto de tus equipos con tu propio servidor.', 'Remote control of your computers with your own server.')), hint('Socratic')),
+    card('', T('Novedades', "What's new"), button('news', T('Ver las novedades', "See what's new"), news)),
+    card('center', T('Contacto', 'Contact'), link(T('Escribir al autor', 'Write to the author'), 'mailto:' + texts.contact), hint(T('Sugerencias, fallos o ideas: todo se lee.', 'Suggestions, bugs and ideas: all of it gets read.'))),
+    card('center', T('También disponible en', 'Also available on'), link(T('Todas las versiones en GitHub (APK y EXE)', 'All versions on GitHub (APK and EXE)'), texts.source + '/releases'), hint(T('Entra con el mismo usuario en el móvil y en el PC.', 'Sign in with the same user on the phone and on the PC.'))),
+    card('center', T('Idioma', 'Language'), el('div', 'pair', ...languages()), hint(T('El idioma se aplica al momento.', 'The language applies right away.'))),
+    card('good', privacy.title, ...lines(privacy.lines)),
+    card('', license.title, ...lines(license.lines.slice(0, -1)), hint(license.lines.at(-1))),
+    card('legal', legal.title, el('div', 'notice', ...lines(legal.lines.slice(0, -1)), el('strong', '', legal.lines.at(-1)))),
   ], closePanel());
 }
 $('#about').addEventListener('click', about);
@@ -397,7 +418,7 @@ $('#about').addEventListener('click', about);
 async function news() {
   try { if (!await readTexts()) return; } catch { return; }
   memory.set('seen', texts.version);
-  panel(T('Novedades de RemoteSoc', "What's new in RemoteSoc"), texts.news.flatMap(s => section('v' + s.title, s.lines, true)), closePanel());
+  panel(T('Novedades de RemoteSoc', "What's new in RemoteSoc"), texts.news.flatMap(s => section('v' + s.title, s.lines, true)), button('guide', T('Guía', 'Guide'), () => guide(0)), closePanel());
 }
 
 const steps = [

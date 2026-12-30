@@ -5,6 +5,17 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.30.3 — Dispositivos de confianza
+
+### Añadido
+- **Los programas solo piden usuario, contraseña y código la primera vez.** El dispositivo se recuerda, también si se reinicia el
+  servidor. Los de confianza se ven y se quitan en la web, en «Usuarios» o «Mi cuenta». También dejan de valer al cerrar la
+  sesión, al cambiar la contraseña o al desactivar al usuario.
+
+### Cambiado
+- **«Acerca de»** tiene las mismas tarjetas que las demás aplicaciones del catálogo, en Windows, en Android y en la web. En Android
+  es una pantalla propia. La guía se abre desde Ajustes en Android, desde Novedades en la web y desde el icono junto al reloj en Windows.
+
 ## 2026.12.30.2 — Usuarios
 
 ### Añadido

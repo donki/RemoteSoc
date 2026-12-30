@@ -8,6 +8,7 @@ comparte. Los programas solo hablan con el servidor que tú instalas y con los s
 - **Tu servidor** conoce de cada equipo conectado el nombre, el alias, el grupo, la dirección y la contraseña de conexión. La
   contraseña la tiene solo en memoria. Guarda un registro con fechas, usuarios y direcciones IP, que borra a
   los 7 días. De cada usuario guarda el nombre y, cifradas o derivadas, la contraseña y la clave de los códigos.
+  De cada programa donde se ha entrado guarda el nombre del dispositivo, la dirección IP y las fechas, hasta que se le quita la confianza.
 - **La pantalla, el teclado, el portapapeles y los archivos** de una sesión van cifrados de extremo a extremo entre los dos
   dispositivos, y no se graban. Si controlas un equipo desde la web del servidor, la imagen pasa descifrada por tu servidor.
 - **GitHub** recibe una consulta para saber si hay una versión nueva, cuando tu servidor no la tiene.
@@ -30,6 +31,7 @@ shared. The programs only talk to the server you install and to the services lis
 - **Your server** knows the name, alias, group, address and connection password of each connected computer. It keeps the password
   in memory only. It keeps a log with dates, users and IP addresses, deleted after 7 days. For each user it keeps the name and,
   encrypted or derived, the password and the key of the codes.
+  For each program signed in, it keeps the device name, the IP address and the dates, until you remove the device.
 - **The screen, keyboard, clipboard and files** of a session travel encrypted end to end between the two devices and are not
   recorded. If you control a computer from the server web page, the picture passes through your server decrypted.
 - **GitHub** gets a request to find out whether there is a new version, when your server does not have one.

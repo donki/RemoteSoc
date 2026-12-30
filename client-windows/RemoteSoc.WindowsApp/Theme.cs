@@ -33,12 +33,20 @@ internal sealed record Theme(bool IsDark, Color PageBackground, Color CardBackgr
     public static readonly Color HeaderBad = Hex(0xFFC4C4);
     public static readonly Color Canvas = Hex(0x141318);
 
+    public Color SuccessText => IsDark ? Hex(0x8BE0AB) : Hex(0x1C7C43);
+    public Color DangerText => IsDark ? Hex(0xFFB4AB) : Danger;
+    public Color WarningSurface => IsDark ? Hex(0x33291A) : Hex(0xFFF4E5);
+
     public const int CardRadius = 12;
     public const int ButtonRadius = 10;
 
     public static Font Body { get; } = new("Segoe UI", 13f, GraphicsUnit.Pixel);
     public static Font Strong { get; } = new("Segoe UI Semibold", 14f, GraphicsUnit.Pixel);
     public static Font Title { get; } = new("Segoe UI Semibold", 17f, GraphicsUnit.Pixel);
+    public static Font AppName { get; } = new("Segoe UI Semibold", 26f, GraphicsUnit.Pixel);
+    public static Font Version { get; } = new("Segoe UI", 14f, GraphicsUnit.Pixel);
+    public static Font BodyStrong { get; } = new("Segoe UI Semibold", 13f, GraphicsUnit.Pixel);
+    public static Font Small { get; } = new("Segoe UI", 11f, GraphicsUnit.Pixel);
     public static Font Hint { get; } = new("Segoe UI", 12f, GraphicsUnit.Pixel);
     public static Font Section { get; } = new("Segoe UI Semibold", 12f, GraphicsUnit.Pixel);
     public static Font Icons { get; } = new(SocMenuPalette.IconFamily(), 16f, GraphicsUnit.Pixel);
@@ -165,10 +173,11 @@ internal sealed class SocButton : Button
             TextRenderer.DrawText(e.Graphics, Glyph, Theme.Icons, ClientRectangle, fore, fill, flags | TextFormatFlags.HorizontalCenter);
             return;
         }
-        int x = LogicalToDeviceUnits(16);
+        // Icono y texto juntos, en el centro.
+        int content = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + (Glyph.Length > 0 ? LogicalToDeviceUnits(24) : 0);
+        int x = Math.Max(LogicalToDeviceUnits(14), (Width - content) / 2);
         if (Glyph.Length > 0)
         {
-            x = LogicalToDeviceUnits(14);
             if (Flag.Length > 0) Flags.Draw(e.Graphics, Flag, new Rectangle(x - LogicalToDeviceUnits(3), (Height - LogicalToDeviceUnits(14)) / 2, LogicalToDeviceUnits(21), LogicalToDeviceUnits(14)));
             else TextRenderer.DrawText(e.Graphics, Glyph, Theme.Icons, new Rectangle(x, 0, LogicalToDeviceUnits(18), Height), fore, fill, flags);
             x += LogicalToDeviceUnits(24);

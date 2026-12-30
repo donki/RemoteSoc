@@ -12,7 +12,7 @@ internal sealed class LoginDialog : SocDialog
     private const int TextWidth = 350, QrSize = 200;
     private readonly RemoteSocApiClient _api;
     private readonly Field _user, _password, _code, _secret;
-    private readonly Label _setup, _byHand, _error;
+    private readonly Label _setup, _byHand, _error, _trust;
     private readonly PictureBox _qr;
     private readonly SocButton _copy, _enter;
     private readonly Control[] _order;
@@ -24,7 +24,8 @@ internal sealed class LoginDialog : SocDialog
         StartPosition = FormStartPosition.CenterScreen;
         _user = new Field(L.T("Usuario"), user) { Name = "User" };
         _password = new Field(L.T("Contraseña"), "", secret: true) { Name = "Password" };
-        _setup = Paragraph(L.T("Escanea este código con tu aplicación de códigos y escribe el que te enseñe. Desde ahora se pedirá siempre, además de la contraseña."), TextWidth);
+        _trust = Paragraph(L.T("Este equipo se recordará: no tendrás que volver a entrar."), TextWidth, Theme.Hint, Theme.Current.TextSecondary);
+        _setup = Paragraph(L.T("Escanea este código con tu aplicación de códigos y escribe el que te enseñe. Se pedirá, además de la contraseña, al entrar en la web o en otro dispositivo."), TextWidth);
         _qr = new PictureBox { Name = "Qr", Height = QrSize, SizeMode = PictureBoxSizeMode.CenterImage, BackColor = Color.Transparent, AccessibleName = L.T("Código QR para la aplicación de códigos") };
         _byHand = Paragraph(L.T("Si no puedes escanearlo, escribe esta clave a mano. Guárdala: es la única vez que se ve."), TextWidth);
         _byHand.Padding = new Padding(0, 10, 0, 6);
@@ -38,10 +39,10 @@ internal sealed class LoginDialog : SocDialog
         };
         _code = new Field(L.T("Código de 6 cifras"), "") { Name = "Code" };
         _code.Box.MaxLength = 7;
-        _error = Paragraph("", TextWidth, color: Theme.Current.IsDark ? Color.FromArgb(0xFF, 0xB4, 0xAB) : Theme.Danger);
+        _error = Paragraph("", TextWidth, color: Theme.Current.DangerText);
         _error.AccessibleRole = AccessibleRole.Alert;
         _code.Padding = new Padding(0, 10, 0, 8);
-        _order = [_user, _password, _setup, _qr, _byHand, _secret, _copy, _code, _error];
+        _order = [_user, _password, _trust, _setup, _qr, _byHand, _secret, _copy, _code, _error];
         Stack(_order);
         foreach (var c in new Control[] { _setup, _qr, _byHand, _secret, _copy, _code, _error }) c.Visible = false;
 
@@ -87,7 +88,7 @@ internal sealed class LoginDialog : SocDialog
     private void AskCode(LoginStep step)
     {
         _second = true;
-        _user.Visible = _password.Visible = false;
+        _user.Visible = _password.Visible = _trust.Visible = false;
         _code.Visible = true;
         if (step is { Secret: { } secret, Qr: { } rows })
         {

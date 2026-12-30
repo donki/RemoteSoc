@@ -8,15 +8,19 @@ namespace RemoteSoc.WindowsApp;
 /// </summary>
 internal class SocDialog : Form
 {
-    protected Panel Body { get; } = new Card { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16) };
+    protected Panel Body { get; }
     private readonly FlowLayoutPanel _buttons = new()
     {
         Dock = DockStyle.Bottom, Height = 52, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 12, 0, 0),
     };
 
-    public SocDialog(string title, int width, int height)
+    /// <param name="cards">El contenido son tarjetas sueltas sobre la página, no una sola.</param>
+    public SocDialog(string title, int width, int height, bool cards = false)
     {
         var t = Theme.Current;
+        Body = cards ? new Panel { BackColor = t.PageBackground } : new Card { Padding = new Padding(16) };
+        Body.Dock = DockStyle.Fill;
+        Body.AutoScroll = true;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);
         Text = title;
@@ -40,9 +44,9 @@ internal class SocDialog : Form
     private static extern int SetWindowTheme(IntPtr window, string app, string? ids);
 
     /// <summary>Añade un botón, de derecha a izquierda.</summary>
-    protected SocButton AddButton(string glyph, string text, ButtonKind kind, DialogResult result)
+    protected SocButton AddButton(string glyph, string text, ButtonKind kind, DialogResult result, string? tip = null)
     {
-        var b = new SocButton(glyph, text, kind) { DialogResult = result, Margin = new Padding(8, 0, 0, 0) };
+        var b = new SocButton(glyph, text, kind, tip) { DialogResult = result, Margin = new Padding(8, 0, 0, 0) };
         _buttons.Controls.Add(b);
         if (result is DialogResult.OK or DialogResult.Yes) AcceptButton = b;
         else if (result != DialogResult.None) CancelButton = b;   // a uno sin resultado, Windows le pondría «Cancelar»
