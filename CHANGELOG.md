@@ -5,6 +5,14 @@ Registro de cambios de RemoteSoc (RSoc hasta 2026.12.07.1). Versionado por fecha
 automáticamente en cada `build-dist.ps1`. Conforme a la sección 11 de la
 [constitución](constitution/constitucion.md).
 
+## 2026.12.30.1 — Doble autenticación en la web
+
+### Añadido
+- **Código de un solo uso (TOTP, RFC 6238)** para la cuenta `admin` de la web, obligatorio. La primera entrada enseña un QR y la
+  clave para la aplicación de códigos, y no se entra hasta escribir un código bueno. El secreto se guarda cifrado con la
+  contraseña; cada código vale una vez, y diez fallos frenan los códigos cinco minutos, vengan de donde vengan.
+- Al renovar la contraseña hay que volver a poner la aplicación de códigos: es la salida si se pierde el móvil.
+
 ## 2026.12.29.16 — Entrar en la web desde Internet y «Acerca de»
 
 ### Añadido

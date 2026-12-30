@@ -68,3 +68,8 @@ dialog p { margin: 0; overflow-wrap: anywhere; }
 .brand span, .state { color: var(--soft); font-size: 13px; }
 .state.done { color: #1c7c43; }
 @media (prefers-color-scheme: dark) { .state.done { color: #8be0ab; } }
+#first, #second, #setup { display: grid; gap: 14px; }
+#setup p { margin: 0; }
+#qr { justify-self: center; width: 220px; height: 220px; image-rendering: pixelated; border-radius: 8px; }
+#secret { overflow-wrap: anywhere; user-select: all; text-align: center; font-size: 15px; }
+a.outline { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-radius: 10px; text-decoration: none; }

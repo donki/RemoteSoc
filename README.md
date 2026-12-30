@@ -34,6 +34,8 @@ archivos ni túneles). El navegador avisará de que el certificado es autofirmad
 
 - La contraseña de `admin` es aleatoria. La crea `install-service.ps1` la primera vez y se enseña solo entonces. Para poner otra:
   `RemoteSocServer.exe --new-web-password`, como administrador.
+- Además pide un código de un solo uso (TOTP). La primera vez que se entra se escanea el QR con una aplicación de códigos: conviene
+  hacerlo nada más instalar, porque lo pone quien entra primero. Si se pierde el móvil, se crea otra contraseña y se vuelve a poner.
 - Con esa contraseña creada, la web contesta también a Internet. En `remotesoc-server-config.json`,
   `"Web": { "LocalOnly": true }` la deja en la red local y la VPN, y `"Enabled": false` la apaga. Un servidor que se
   actualiza desde una versión anterior no se abre a Internet hasta que se crea la contraseña.
@@ -73,8 +75,11 @@ Windows.
   relay solo ve bytes cifrados). Se comprueba la huella de los dos certificados.
 - Excepción: al controlar desde la web, quien habla con el equipo es el servidor, así que la imagen pasa por él descifrada.
 - Desde un programa hacen falta la clave de acceso del servidor, el usuario de gestión y la contraseña de conexión del
-  equipo. En la web basta `admin`, que también puede ver esas contraseñas; la suya se genera al azar y el servidor solo guarda su derivada. El servidor las
-  tiene solo en memoria, mientras el equipo está conectado. Tras varios intentos con claves malas, el servidor deja de contestar cinco minutos.
+  equipo. El servidor tiene las contraseñas de los equipos solo en memoria, mientras están conectados.
+- En la web hacen falta la contraseña de `admin` y un código de un solo uso. Quien entra puede ver las contraseñas de los
+  equipos. La de `admin` se genera al azar y el servidor solo guarda su derivada; el secreto de los códigos lo guarda
+  cifrado con ella.
+- Tras varios intentos con claves o códigos malos, el servidor deja de contestar cinco minutos.
 - Las claves se guardan cifradas con la cuenta de Windows. Los servicios del servidor corren con una cuenta sin
   privilegios. El del remoto necesita la del sistema para llegar a la pantalla de inicio de sesión: es opcional, no enseña
   ventanas manejables y todo lo suyo está en una carpeta donde solo escribe un administrador.
@@ -95,7 +100,7 @@ La clave pública de la firma está en `src/RemoteSoc.Protocol/PackageSignature.
 
 ## Pruebas
 
-A 2026-12-29: **284 pruebas**, todas correctas (281 en una pasada normal; tres necesitan el relay compilado y corren
+A 2026-12-30: **289 pruebas**, todas correctas (286 en una pasada normal; tres necesitan el relay compilado y corren
 con `REMOTESOC_E2E_RELAY=1`). El banco tarda **unos 13 s**
 (`dotnet test --no-build`; 12 s con cobertura).
 

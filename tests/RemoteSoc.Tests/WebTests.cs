@@ -115,7 +115,28 @@ public sealed class WebTests
         // En las pruebas la cuenta de gestión también se llama admin: aquí ya no vale su contraseña.
         foreach (var (user, tried) in new[] { (ServerHost.User, ServerHost.Pass), ("gestor", password), ("admin", ""), ("admin", password + "x") })
             Assert.Equal(HttpStatusCode.Unauthorized, (await http.PostAsJsonAsync("/web/login", new LoginRequest(user, tried))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await http.PostAsJsonAsync("/web/login", new LoginRequest("admin", password))).StatusCode);
+
+        // La primera vez da el secreto; hasta escribir un código bueno no se entra ni se guarda.
+        Task<HttpResponseMessage> Enter(string? code) => http.PostAsJsonAsync("/web/login", new { user = "admin", password, code });
+        var setup = await (await Enter(null)).Content.ReadFromJsonAsync<JsonElement>();
+        var shown = setup.GetProperty("secret").GetString()!;
+        Assert.Equal(32, shown.Length);
+        Assert.Contains("secret=" + shown, setup.GetProperty("uri").GetString());
+        var rows = setup.GetProperty("qr").EnumerateArray().Select(r => r.GetString()!).ToList();
+        Assert.True(rows.Count > 28 && rows.All(r => r.Length == rows.Count));
+        var secret = FromBase32(shown);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/web/devices")).StatusCode);
+        var now = Totp.Step(DateTimeOffset.UtcNow);
+        var wrong = Enumerable.Range(0, 9).Select(i => i.ToString("D6")).First(c => Enumerable.Range(-2, 6).All(o => Totp.Code(secret, now + o) != c));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Enter(wrong)).StatusCode);
+        Assert.Equal(shown, (await (await Enter("")).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("secret").GetString());
+        var good = Totp.Code(secret, now);
+        Assert.Equal(HttpStatusCode.NoContent, (await Enter(good)).StatusCode);
+        Assert.DoesNotContain(shown, File.ReadAllText(dir.File("admin.json")));
+
+        // Ya puesto: se pide sin volver a enseñar el secreto, y un código usado no vale otra vez.
+        Assert.Equal(JsonValueKind.Null, (await (await Enter(null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("secret").ValueKind);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Enter(good)).StatusCode);
         Assert.Equal("admin", (await http.GetFromJsonAsync<JsonElement>("/web/devices")).GetProperty("user").GetString());
 
         // Los programas siguen entrando con la cuenta de gestión, y con ella se renueva la de la web.
@@ -133,6 +154,49 @@ public sealed class WebTests
         // Un fichero dañado cierra la puerta en vez de abrirla.
         File.WriteAllText(dir.File("admin.json"), "{}");
         Assert.False(admin.IsValid("admin", renewed));
+    }
+
+    private static byte[] FromBase32(string text)
+    {
+        var bits = string.Concat(text.Select(c => Convert.ToString("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".IndexOf(c), 2).PadLeft(5, '0')));
+        return Enumerable.Range(0, bits.Length / 8).Select(i => Convert.ToByte(bits.Substring(i * 8, 8), 2)).ToArray();
+    }
+
+    [Theory]   // RFC 6238, apéndice B (las 6 últimas cifras)
+    [InlineData(59, "287082")]
+    [InlineData(1111111109, "081804")]
+    [InlineData(1234567890, "005924")]
+    [InlineData(20000000000, "353130")]
+    public void Los_codigos_son_los_del_estandar(long seconds, string code)
+    {
+        var secret = "12345678901234567890"u8.ToArray();
+        var at = DateTimeOffset.FromUnixTimeSeconds(seconds);
+        Assert.Equal(code, Totp.Code(secret, Totp.Step(at)));
+        Assert.Equal("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", Totp.ToBase32(secret));
+        Assert.NotNull(Totp.Match(secret, code.Insert(3, " "), at.AddSeconds(30), 0));
+        Assert.Null(Totp.Match(secret, code, at.AddSeconds(90), 0));
+        Assert.Null(Totp.Match(secret, code, at, Totp.Step(at)));
+    }
+
+    [Fact]
+    public void El_segundo_paso_sobrevive_al_reinicio_y_se_quita_con_otra_contrasena()
+    {
+        using var dir = new TempDir();
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddDays(20000));
+        WebAdmin Open() => new(dir.File("admin.json"), clock);
+        var admin = Open();
+        var password = admin.NewPassword();
+        var (first, secret) = admin.TryEnter("admin", password, null);
+        Assert.Equal(WebAdmin.SignIn.NeedsSetup, first);
+        clock.Advance(TimeSpan.FromMinutes(11));   // el que no se confirma caduca
+        Assert.NotEqual(secret, admin.TryEnter("admin", password, null).NewSecret);
+        secret = admin.TryEnter("admin", password, null).NewSecret!;
+        Assert.Equal(WebAdmin.SignIn.Ok, admin.TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(WebAdmin.SignIn.NeedsCode, Open().TryEnter("admin", password, null).Result);
+        Assert.Equal(WebAdmin.SignIn.Wrong, Open().TryEnter("admin", "otra", Totp.Code(secret, Totp.Step(clock.Now))).Result);
+        Assert.Equal(WebAdmin.SignIn.Ok, Open().TryEnter("admin", password, Totp.Code(secret, Totp.Step(clock.Now))).Result);
+        Assert.Equal(WebAdmin.SignIn.NeedsSetup, admin.TryEnter("admin", admin.NewPassword(), null).Result);
     }
 
     [Fact]

@@ -1,3 +1,5 @@
+# 2026.12.30.1
+La web de tu servidor pide, además de la contraseña, un código de un solo uso de tu aplicación de códigos.
 # 2026.12.29.16
 Entra en la web de tu servidor también desde Internet, con el usuario admin y una contraseña propia.
 «Acerca de», novedades y una guía paso a paso en la web, en Windows y en Android.

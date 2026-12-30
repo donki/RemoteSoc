@@ -26,6 +26,9 @@ internal static class WebConsole
     private sealed record Device(string Id, string Alias, string Group, string Kind, string Address, bool HasPassword);
     private sealed record DeviceList(string Version, string User, string Fingerprint, IEnumerable<Device> Devices);
     private sealed record Texts(string Version, string Source, string Contact, IReadOnlyList<TextSection> News, IReadOnlyList<TextSection> Legal);
+    private sealed record WebLogin(string? User, string? Password, string? Code);
+    /// <summary>Falta el código; en la primera entrada, con lo que hay que poner en la aplicación de códigos.</summary>
+    private sealed record SecondStep(string? Secret = null, string? Uri = null, IEnumerable<string>? Qr = null);
     private sealed record GroupRequest(string? Group);
     private sealed record ExportRequest(string? Passphrase, string? PublicKey, bool IncludeServer);
 
@@ -52,17 +55,24 @@ internal static class WebConsole
         web.MapGet("/app.css", (HttpContext ctx) => Page(ctx, "app.css", "text/css; charset=utf-8"));
         web.MapGet("/icon.png", (HttpContext ctx) => Page(ctx, "icon.png", "image/png"));
 
-        web.MapPost("/login", (LoginRequest req, HttpContext ctx, RegistryStore store, AttemptLimiter limiter) =>
+        web.MapPost("/login", (WebLogin req, HttpContext ctx, RegistryStore store, AttemptLimiter limiter) =>
         {
             var ip = Address(ctx)?.ToString();
-            if (limiter.IsBlocked(ip)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
-            if (!(admin.Exists ? admin.IsValid(req.User?.Trim(), req.Password) : store.IsApiUser(req)))
+            // Los códigos fallados cuentan también juntos: con la contraseña, cambiar de IP no da más intentos.
+            if (limiter.IsBlocked(ip) || !string.IsNullOrWhiteSpace(req.Code) && limiter.IsBlocked(CodeAttempts)) return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            var (result, secret) = admin.Exists ? admin.TryEnter(req.User?.Trim(), req.Password, req.Code)
+                : (store.IsApiUser(new LoginRequest(req.User ?? "", req.Password ?? "")) ? WebAdmin.SignIn.Ok : WebAdmin.SignIn.Wrong, null);
+            if (result == WebAdmin.SignIn.NeedsCode) return Results.Ok(new SecondStep());
+            if (result == WebAdmin.SignIn.NeedsSetup) return Results.Ok(Setup(secret!, ctx.Request.Host.Host));
+            if (result != WebAdmin.SignIn.Ok)
             {
                 limiter.Failed(ip);
+                if (result == WebAdmin.SignIn.WrongCode) limiter.Failed(CodeAttempts);
                 log.LogWarning("Web: entrada RECHAZADA para '{User}' desde {Ip}", req.User, ip);
                 return Results.Unauthorized();
             }
             limiter.Succeeded(ip);
+            limiter.Succeeded(CodeAttempts);
             log.LogInformation("Web: entra '{User}' desde {Ip}", req.User, ip);
             ctx.Response.Cookies.Append(Cookie, store.OpenWeb(admin.Stamp), new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/web" });
             return Results.NoContent();
@@ -145,6 +155,16 @@ internal static class WebConsole
             log.LogInformation("Web: fin del control de {DeviceId} (sesión {Session})", id, ticket.SessionId);
             return Results.Empty;
         });
+    }
+
+    private const string CodeAttempts = "códigos de la web";
+
+    private static SecondStep Setup(byte[] secret, string host)
+    {
+        var text = Totp.ToBase32(secret);
+        var uri = $"otpauth://totp/RemoteSoc:{WebAdmin.User}%40{Uri.EscapeDataString(host)}?secret={text}&issuer=RemoteSoc";
+        using var qr = new QRCoder.QRCodeGenerator().CreateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M);
+        return new SecondStep(text, uri, qr.ModuleMatrix.Select(row => string.Concat(row.Cast<bool>().Select(on => on ? '1' : '0'))));
     }
 
     // --- Quién puede ---

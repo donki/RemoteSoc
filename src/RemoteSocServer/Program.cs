@@ -33,7 +33,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RegistryStore>();
-builder.Services.AddSingleton(sp => WebAdmin.From(sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddSingleton(sp => WebAdmin.From(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<AttemptLimiter>();
 builder.Services.AddSingleton<PackagePublisher>();

@@ -10,7 +10,11 @@ document.documentElement.lang = es ? 'es' : 'en';
 
 const words = {
   login: T('Entrar en la gestión', 'Sign in to manage'), user: T('Usuario', 'User'),
-  password: T('Contraseña', 'Password'), enter: T('Entrar', 'Sign in'), cancel: T('Cancelar', 'Cancel'),
+  password: T('Contraseña', 'Password'), enter: T('Entrar', 'Sign in'),
+  code: T('Código de 6 cifras', '6-digit code'), again: T('Volver', 'Back'), openapp: T('Abrir en este dispositivo', 'Open on this device'),
+  setup: T('Escanea este código con tu aplicación de códigos y escribe el que te enseñe. Desde ahora se pedirá siempre, además de la contraseña.',
+    'Scan this code with your authenticator app and type the code it shows. From now on it is always asked for, besides the password.'),
+  byhand: T('Si no puedes escanearlo, escribe esta clave a mano. Guárdala: es la única vez que se ve.', 'If you cannot scan it, type this key by hand. Keep it safe: it is only shown now.'), cancel: T('Cancelar', 'Cancel'),
 };
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = words[e.dataset.t];
 const names = {
@@ -77,17 +81,49 @@ const failed = () => T('No se llega al servidor. Comprueba la red.', 'The server
 function showLogin() {
   $('#devices').hidden = $('#tools').hidden = true;
   $('#who').textContent = '';
-  if ($('#login').hidden) { $('#login').hidden = false; $('#login').elements.user.focus(); }
+  if ($('#login').hidden) { firstStep(); $('#login').hidden = false; $('#login').elements.user.focus(); }
+}
+
+function firstStep() {
+  const f = $('#login');
+  $('#first').hidden = false;
+  $('#second').hidden = $('#setup').hidden = true;
+  f.elements.code.value = $('#secret').textContent = ''; f.elements.code.required = false;
+  $('#openapp').removeAttribute('href');
+  $('#qr').width = $('#qr').height = 1;
+}
+$('#again').addEventListener('click', () => { firstStep(); $('#login .error').textContent = ''; $('#login').elements.password.focus(); });
+
+/** Segundo paso: el código. La primera vez trae además lo que hay que poner en la aplicación de códigos. */
+function secondStep(step) {
+  $('#first').hidden = true;
+  $('#second').hidden = false;
+  $('#setup').hidden = !step.secret;
+  if (step.secret) {
+    const c = $('#qr'), n = step.qr.length, size = 6, ink = c.getContext('2d');
+    c.width = c.height = n * size;
+    ink.fillStyle = '#fff'; ink.fillRect(0, 0, c.width, c.height);
+    ink.fillStyle = '#000';
+    step.qr.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === '1') ink.fillRect(x * size, y * size, size, size); });
+    c.setAttribute('aria-label', T('Código QR para la aplicación de códigos', 'QR code for the authenticator app'));
+    $('#secret').textContent = step.secret.match(/.{1,4}/g).join(' ');
+    $('#openapp').href = step.uri;
+  }
+  const code = $('#login').elements.code;
+  code.required = true;
+  code.focus();
 }
 
 $('#login').addEventListener('submit', async e => {
   e.preventDefault();
-  const f = e.target, error = f.querySelector('.error'), button = f.querySelector('button');
+  const f = e.target, error = f.querySelector('.error'), button = $('#enter'), second = !$('#second').hidden;
   error.textContent = ''; button.disabled = true;
   try {
-    const r = await call('login', { user: f.elements.user.value.trim(), password: f.elements.password.value });
-    if (r.ok) { f.elements.password.value = ''; eyes.get(f.elements.password)(true); await load(); welcome(); }
+    const r = await call('login', { user: f.elements.user.value.trim(), password: f.elements.password.value, code: second ? f.elements.code.value : null });
+    if (r.status === 200) { secondStep(await r.json()); button.disabled = false; return; }
+    if (r.ok) { f.elements.password.value = ''; eyes.get(f.elements.password)(true); firstStep(); await load(); welcome(); }
     else error.textContent = r.status === 429 ? T('Demasiados intentos. Espera cinco minutos.', 'Too many attempts. Wait five minutes.')
+      : r.status === 401 && second ? T('Ese código no vale. Espera al siguiente y comprueba la hora de tu dispositivo.', 'That code is not valid. Wait for the next one and check the time on your device.')
       : r.status === 401 ? T('El usuario o la contraseña no son correctos.', 'Wrong user or password.') : failed();
   } catch { error.textContent = failed(); }
   button.disabled = false;
